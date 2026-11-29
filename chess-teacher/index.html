@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Opening Drill</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a patient club coach: direct, encouraging, never fussy.
+   IDEA: a tournament board on the felt of a club table, with a coach's score card beside it.
+   PICTURE: the live board itself, large, with green/red arrows doing the teaching.
+   COLOUR and TYPE: tournament-green board, felt-green ground at night, white by day; coral for errors. Archivo + Inter.
+   LAYOUT: board first and biggest; coach panel right on wide screens, below on phones. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f5f6f2,#0e1712);--card:light-dark(#ffffff,#16231c);--ink:light-dark(#14201a,#e8efe9);--mute:light-dark(#56645b,#9bb0a2);
+--line:light-dark(#dfe4dc,#25362c);--lt:#e9edd8;--dk:#6a8f6f;--good:#1f9d55;--bad:#e2553f;--warn:#d68a12;--hint:#2d7dd2;--felt:light-dark(#1e3a2b,#0a120e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;line-height:1.1;margin:0}
+button{font:inherit;color:inherit}
+.top{background:var(--felt);color:#eef4ef;padding:14px max(4vw,14px) 0}
+.top .row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;max-width:1240px;margin:0 auto}
+.top h1{font-size:clamp(22px,3vw,30px);font-weight:800;letter-spacing:-.01em}
+.top .sub{color:#b9cdbf;font-size:14px}
+.pill{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.pill span{background:rgba(255,255,255,.1);border-radius:999px;padding:6px 12px;font-size:14px;white-space:nowrap}
+.pill b{font-family:Archivo;font-size:16px}
+nav{display:flex;gap:4px;max-width:1240px;margin:12px auto 0;overflow-x:auto}
+nav button{background:none;border:0;padding:12px 16px;min-height:44px;color:#b9cdbf;font-weight:600;border-radius:10px 10px 0 0;cursor:pointer;white-space:nowrap}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+nav button:focus-visible,.btn:focus-visible,.chip:focus-visible,.ln:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
+.stage{max-width:1240px;margin:0 auto;padding:20px max(4vw,14px) 40px;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:28px;align-items:start}
+.bw{width:min(600px,calc(100vh - 190px),92vw);min-width:280px}
+.board{position:relative;width:100%;aspect-ratio:1;border-radius:6px;overflow:hidden;box-shadow:0 1px 0 rgba(0,0,0,.08),0 14px 34px -14px rgba(0,0,0,.45);touch-action:none;user-select:none;-webkit-user-select:none}
+.sqs{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);position:absolute;inset:0}
+.sq{position:relative;background:var(--lt)}.sq.d{background:var(--dk)}
+.sq.last::after{content:"";position:absolute;inset:0;background:rgba(255,214,70,.42)}
+.sq.sel::after{content:"";position:absolute;inset:0;background:rgba(45,125,210,.38)}
+.sq.chk{background:radial-gradient(circle,#ff5a43 0,#e2553f55 55%,transparent 75%)}
+.sq .dot{position:absolute;inset:36%;border-radius:50%;background:rgba(20,32,26,.28);z-index:2}
+.sq .dot.cap{inset:4%;background:none;border:5px solid rgba(20,32,26,.28)}
+.sq .co{position:absolute;font:600 11px Inter;opacity:.8;z-index:1}.sq .co.f{right:3px;bottom:1px}.sq .co.r{left:3px;top:1px}
+.sq.d .co{color:var(--lt)}.sq:not(.d) .co{color:var(--dk)}
+.pc{position:absolute;inset:3%;width:94%;height:94%;z-index:3;cursor:grab}
+.ghost{position:fixed;pointer-events:none;z-index:99;filter:drop-shadow(0 8px 10px rgba(0,0,0,.35))}
+.arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+.flash{animation:fl .5s}@keyframes fl{0%,100%{box-shadow:0 0 0 0 transparent}40%{box-shadow:0 0 0 6px var(--bad)}}
+@media (prefers-reduced-motion:reduce){.flash{animation:none}}
+.under{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 16px;min-height:44px;font-weight:600;cursor:pointer}
+.btn.pri{background:var(--good);border-color:var(--good);color:#fff}
+.btn.ghosty{background:none}
+.btn:disabled{opacity:.45;cursor:default}
+.panel{display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{font-size:22px;margin-bottom:6px}.card h3{font-size:17px;margin-bottom:6px}
+.mute{color:var(--mute)}.small{font-size:14px}
+.coach{border-left:4px solid var(--line);padding:4px 0 4px 14px;min-height:52px}
+.coach.ok{border-color:var(--good)}.coach.no{border-color:var(--bad)}.coach.wa{border-color:var(--warn)}.coach.hi{border-color:var(--hint)}
+.coach strong{font-family:Archivo;font-size:18px;display:block}
+.mv{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:15px}
+.mv span{padding:1px 5px;border-radius:5px;white-space:nowrap}.mv .n{color:var(--mute);padding-right:0}
+.mv .cur{background:var(--ink);color:var(--bg)}
+.mv .best,.mv .bk{color:var(--good)}.mv .inacc{color:var(--warn)}.mv .mist,.mv .blun{color:var(--bad);font-weight:600}
+.mv button{background:none;border:0;padding:1px 5px;border-radius:5px;cursor:pointer}
+.prog{height:10px;border-radius:99px;background:var(--line);overflow:hidden}.prog i{display:block;height:100%;background:var(--good);border-radius:99px;transition:width .3s}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 14px;min-height:40px;cursor:pointer;font-weight:600;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.lines{display:grid;gap:6px;max-height:420px;overflow:auto;padding-right:4px}
+.ln{display:flex;gap:10px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 12px;cursor:pointer;min-height:44px;width:100%}
+.ln.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.ln .nm{flex:1}
+.meter{display:flex;gap:3px}.meter i{width:8px;height:8px;border-radius:2px;background:var(--line)}.meter i.f{background:var(--good)}
+ul.plans{margin:8px 0 0;padding-left:20px}ul.plans li{margin:4px 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+.stat b{display:block;font:800 clamp(28px,4vw,40px)/1 Archivo}.stat span{font-size:14px;color:var(--mute)}
+.bars{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;align-items:end;height:120px;margin-top:10px}
+.bars div{background:var(--good);border-radius:4px 4px 0 0;min-height:2px;position:relative}
+.bars div.z{background:var(--line)}
+.bx{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:4px}
+.evalbar{font:700 15px Archivo;white-space:nowrap}
+.hide{display:none!important}
+.confirm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 30px;font-size:13px;color:var(--mute)}
+.foot a{color:inherit}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}.bw{width:min(600px,100%);margin:0 auto}}
+@media(max-width:600px){.pill{margin-left:0}.card{padding:14px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="p-wk" stroke-linecap="round" stroke-linejoin="round" transform="translate(5.000000, 5.000000)" stroke="#000000" stroke-width="1.5"> <line x1="15" y1="4.96764706" x2="15" y2="0"/> <line x1="12.8571429" y1="1.76470588" x2="17.1428571" y2="1.76470588"/> <path d="M17.5714286,7.5 C17.5714286,7.5 16.7142857,5.29411765 15,5.29411765 C13.2857143,5.29411765 12.4285714,7.5 12.4285714,7.5 C11.1428571,10.1470588 15,16.7647059 15,16.7647059 C15,16.7647059 18.8571429,10.1470588 17.5714286,7.5 Z" fill="#FFFFFF"/> <path d="M5.57142857,27.3529412 C10.2857143,30.4411765 18.8571429,30.4411765 23.5714286,27.3529412 L23.5714286,21.1764706 C23.5714286,21.1764706 31.2857143,17.2058824 28.7142857,11.9117647 C25.2857143,6.17647059 17.1428571,8.82352941 15,15.4411765 L15,18.5294118 L15,15.4411765 C12,8.82352941 3.85714286,6.17647059 1.28571429,11.9117647 C-1.28571429,17.2058824 5.57142857,20.7352941 5.57142857,20.7352941 L5.57142857,27.3529412 Z" fill="#FFFFFF"/> <path d="M5.57142857,21.1764706 C10.2857143,18.5294118 18.8571429,18.5294118 23.5714286,21.1764706" fill-opacity="0" fill="#000000"/> <path d="M5.57142857,24.2647059 C10.2857143,21.6176471 18.8571429,21.6176471 23.5714286,24.2647059" fill-opacity="0" fill="#000000" stroke-linecap="square"/> <path d="M5.57142857,27.3529412 C10.2857143,24.7058824 18.8571429,24.7058824 23.5714286,27.3529412" fill-opacity="0" fill="#000000"/> </g> <g id="p-wq" stroke-linecap="round" stroke-linejoin="round" transform="translate(4.000000, 5.000000)" stroke="#000000" stroke-width="1.5"> <path d="M3.45945946,6.2 C3.45945946,7.17833299 2.68503308,7.97142857 1.72972973,7.97142857 C0.774426379,7.97142857 0,7.17833299 0,6.2 C0,5.22166701 0.774426379,4.42857143 1.72972973,4.42857143 C2.68503308,4.42857143 3.45945946,5.22166701 3.45945946,6.2 Z" fill="#FFFFFF"/> <path d="M17.7297297,2.21428571 C17.7297297,3.1926187 16.9553034,3.98571429 16,3.98571429 C15.0446966,3.98571429 14.2702703,3.1926187 14.2702703,2.21428571 C14.2702703,1.23595273 15.0446966,0.442857143 16,0.442857143 C16.9553034,0.442857143 17.7297297,1.23595273 17.7297297,2.21428571 Z" fill="#FFFFFF"/> <path d="M32,6.2 C32,7.17833299 31.2255736,7.97142857 30.2702703,7.97142857 C29.3149669,7.97142857 28.5405405,7.17833299 28.5405405,6.2 C28.5405405,5.22166701 29.3149669,4.42857143 30.2702703,4.42857143 C31.2255736,4.42857143 32,5.22166701 32,6.2 Z" fill="#FFFFFF"/> <path d="M10.3783784,3.1 C10.3783784,4.07833299 9.603952,4.87142857 8.64864865,4.87142857 C7.6933453,4.87142857 6.91891892,4.07833299 6.91891892,3.1 C6.91891892,2.12166701 7.6933453,1.32857143 8.64864865,1.32857143 C9.603952,1.32857143 10.3783784,2.12166701 10.3783784,3.1 Z" fill="#FFFFFF"/> <path d="M25.0810811,3.54285714 C25.0810811,4.52119013 24.3066547,5.31428571 23.3513514,5.31428571 C22.396048,5.31428571 21.6216216,4.52119013 21.6216216,3.54285714 C21.6216216,2.56452416 22.396048,1.77142857 23.3513514,1.77142857 C24.3066547,1.77142857 25.0810811,2.56452416 25.0810811,3.54285714 Z" fill="#FFFFFF"/> <path d="M4.32432432,18.6 C11.6756757,17.2714286 22.4864865,17.2714286 27.6756757,18.6 L29.4054054,7.97142857 L23.3513514,17.7142857 L23.3513514,5.31428571 L18.5945946,17.2714286 L16,3.98571429 L13.4054054,17.2714286 L8.64864865,4.87142857 L8.64864865,17.7142857 L2.59459459,7.97142857 L4.32432432,18.6 Z" fill="#FFFFFF"/> <path d="M4.32432432,18.6 C4.32432432,20.3714286 5.62162162,20.3714286 6.48648649,22.1428571 C7.35135135,23.4714286 7.35135135,23.0285714 6.91891892,25.2428571 C5.62162162,26.1285714 5.62162162,27.4571429 5.62162162,27.4571429 C4.32432432,28.7857143 6.05405405,29.6714286 6.05405405,29.6714286 C11.6756757,30.5571429 20.3243243,30.5571429 25.9459459,29.6714286 C25.9459459,29.6714286 27.2432432,28.7857143 25.9459459,27.4571429 C25.9459459,27.4571429 26.3783784,26.1285714 25.0810811,25.2428571 C24.6486486,23.0285714 24.6486486,23.4714286 25.5135135,22.1428571 C26.3783784,20.3714286 27.6756757,20.3714286 27.6756757,18.6 C20.3243243,17.2714286 11.6756757,17.2714286 4.32432432,18.6 Z" fill="#FFFFFF"/> <path d="M6.48648649,22.1428571 C9.51351351,21.2571429 22.4864865,21.2571429 25.5135135,22.1428571"/> <path d="M6.91891892,25.2428571 C12.1081081,24.3571429 19.8918919,24.3571429 25.0810811,25.2428571"/> </g> <g id="p-wb" stroke-linecap="round" stroke-linejoin="round" transform="translate(6.000000, 5.000000)" stroke="#000000" stroke-width="1.5"> <g fill="#FFFFFF"> <path d="M2.54545455,27.3529412 C5.42181818,26.4970588 11.1236364,27.7323529 14,25.5882353 C16.8763636,27.7323529 22.5781818,26.4970588 25.4545455,27.3529412 C25.4545455,27.3529412 26.8545455,27.8294118 28,29.1176471 C27.4230303,29.9735294 26.6,29.9911765 25.4545455,29.5588235 C22.5781818,28.7029412 16.8763636,29.9647059 14,28.6764706 C11.1236364,29.9647059 5.42181818,28.7029412 2.54545455,29.5588235 C1.39660606,29.9911765 0.574424242,29.9735294 0,29.1176471 C1.14884848,27.4058824 2.54545455,27.3529412 2.54545455,27.3529412 Z"/> <path d="M7.63636364,23.8235294 C9.75757576,26.0294118 18.2424242,26.0294118 20.3636364,23.8235294 C20.7878788,22.5 20.3636364,22.0588235 20.3636364,22.0588235 C20.3636364,19.8529412 18.2424242,18.5294118 18.2424242,18.5294118 C22.9090909,17.2058824 23.3333333,8.38235294 14,4.85294118 C4.66666667,8.38235294 5.09090909,17.2058824 9.75757576,18.5294118 C9.75757576,18.5294118 7.63636364,19.8529412 7.63636364,22.0588235 C7.63636364,22.0588235 7.21212121,22.5 7.63636364,23.8235294 Z"/> <path d="M16.1212121,2.64705882 C16.1212121,3.86533401 15.1715131,4.85294118 14,4.85294118 C12.8284869,4.85294118 11.8787879,3.86533401 11.8787879,2.64705882 C11.8787879,1.42878364 12.8284869,0.441176471 14,0.441176471 C15.1715131,0.441176471 16.1212121,1.42878364 16.1212121,2.64705882 Z"/> </g> <path d="M9.75757576,18.5294118 L18.2424242,18.5294118 M7.63636364,22.0588235 L20.3636364,22.0588235 M14,9.26470588 L14,13.6764706 M11.8787879,11.4705882 L16.1212121,11.4705882"/> </g> <g id="p-wn" stroke-linecap="round" stroke-linejoin="round" transform="translate(6.000000, 6.000000)" stroke="#000000"> <path d="M13.5757576,2.625 C22.4848485,3.5 27.5757576,9.625 27.1515152,28 L7.63636364,28 C7.63636364,20.125 16.1212121,22.3125 14.4242424,9.625" stroke-width="1.5" fill="#FFFFFF"/> <path d="M15.2727273,9.625 C15.5951515,12.17125 10.5636364,16.07375 8.48484848,17.5 C5.93939394,19.25 6.09212121,21.2975 4.24242424,21 C3.35830303,20.1775 5.43878788,18.34 4.24242424,18.375 C3.39393939,18.375 4.40363636,19.45125 3.39393939,20.125 C2.54545455,20.125 -0.00254545455,21 -1.90580876e-06,16.625 C-1.90580876e-06,14.875 5.09090909,6.125 5.09090909,6.125 C5.09090909,6.125 6.69454545,4.4625 6.78787879,3.0625 C6.16848485,2.19275 6.36363636,1.3125 6.36363636,0.4375 C7.21212121,-0.4375 8.90909091,2.625 8.90909091,2.625 L10.6060606,2.625 C10.6060606,2.625 11.2678788,0.882 12.7272727,0 C13.5757576,0 13.5757576,2.625 13.5757576,2.625" stroke-width="1.5" fill="#FFFFFF"/> <path d="M2.96969697,16.1875 C2.96969697,16.4291246 2.77975717,16.625 2.54545455,16.625 C2.31115192,16.625 2.12121212,16.4291246 2.12121212,16.1875 C2.12121212,15.9458754 2.31115192,15.75 2.54545455,15.75 C2.77975717,15.75 2.96969697,15.9458754 2.96969697,16.1875 Z" stroke-width="1.5" fill="#000000"/> <path d="M7.6363543,7.4375 C7.6363543,8.16235779 7.44641868,8.74997112 7.21212121,8.74997112 C6.97782375,8.74997112 6.78788812,8.16235779 6.78788812,7.4375 C6.78788812,6.71264221 6.97782375,6.12502888 7.21212121,6.12502888 C7.44641868,6.12502888 7.6363543,6.71264221 7.6363543,7.4375 L7.6363543,7.4375 Z" stroke-width="1.499967" fill="#000000" transform="translate(7.212121, 7.437500) rotate(30.000728) translate(-7.212121, -7.437500) "/> </g> <g id="p-wr" stroke-linecap="round" stroke-linejoin="round" transform="translate(9.000000, 8.000000)" stroke="#000000" stroke-width="1.5"> <polygon fill="#FFFFFF" points="0 26 22 26 22 23.4 0 23.4"/> <polygon fill="#FFFFFF" points="2.44444444 23.4 2.44444444 19.9333333 19.5555556 19.9333333 19.5555556 23.4"/> <polyline fill="#FFFFFF" points="1.62962963 4.33333333 1.62962963 0 4.88888889 0 4.88888889 1.73333333 8.96296296 1.73333333 8.96296296 0 13.037037 0 13.037037 1.73333333 17.1111111 1.73333333 17.1111111 0 20.3703704 0 20.3703704 4.33333333"/> <polyline fill="#FFFFFF" points="20.3703704 4.33333333 17.9259259 6.93333333 4.07407407 6.93333333 1.62962963 4.33333333"/> <polyline fill="#FFFFFF" points="17.9259259 6.93333333 17.9259259 17.7666667 4.07407407 17.7666667 4.07407407 6.93333333"/> <polyline fill="#FFFFFF" points="17.9259259 17.7666667 19.1481481 19.9333333 2.85185185 19.9333333 4.07407407 17.7666667"/> <line x1="1.62962963" y1="4.33333333" x2="20.3703704" y2="4.33333333"/> </g> <g id="p-wp" transform="translate(10.000000, 9.000000)" fill="#FFFFFF" stroke="#000000" stroke-linecap="round" stroke-width="1.5"> <path d="M10,0 C8.15833333,0 6.66666667,1.50129032 6.66666667,3.35483871 C6.66666667,4.10129032 6.90833333,4.78903226 7.31666667,5.35096774 C5.69166667,6.29032258 4.58333333,8.04322581 4.58333333,10.0645161 C4.58333333,11.7670968 5.36666667,13.2851613 6.59166667,14.2832258 C4.09166667,15.1722581 0.416666667,18.9380645 0.416666667,25.5806452 L19.5833333,25.5806452 C19.5833333,18.9380645 15.9083333,15.1722581 13.4083333,14.2832258 C14.6333333,13.2851613 15.4166667,11.7670968 15.4166667,10.0645161 C15.4166667,8.04322581 14.3083333,6.29032258 12.6833333,5.35096774 C13.0916667,4.78903226 13.3333333,4.10129032 13.3333333,3.35483871 C13.3333333,1.50129032 11.8416667,0 10,0 Z"/> </g> <g id="p-bk" stroke-linecap="round" stroke-linejoin="round" transform="translate(5.000000, 5.000000)" stroke-width="1.5"> <line x1="15" y1="4.96764706" x2="15" y2="0" stroke="#000000"/> <path d="M15,16.7647059 C15,16.7647059 18.8571429,10.1470588 17.5714286,7.5 C17.5714286,7.5 16.7142857,5.29411765 15,5.29411765 C13.2857143,5.29411765 12.4285714,7.5 12.4285714,7.5 C11.1428571,10.1470588 15,16.7647059 15,16.7647059" stroke="#000000" fill="#000000"/> <path d="M5.57142857,27.3529412 C10.2857143,30.4411765 18.8571429,30.4411765 23.5714286,27.3529412 L23.5714286,21.1764706 C23.5714286,21.1764706 31.2857143,17.2058824 28.7142857,11.9117647 C25.2857143,6.17647059 17.1428571,8.82352941 15,15.4411765 L15,18.5294118 L15,15.4411765 C12,8.82352941 3.85714286,6.17647059 1.28571429,11.9117647 C-1.28571429,17.2058824 5.57142857,20.7352941 5.57142857,20.7352941 L5.57142857,27.3529412 Z" stroke="#000000" fill="#000000"/> <line x1="12.8571429" y1="1.76470588" x2="17.1428571" y2="1.76470588" stroke="#000000"/> <path d="M23.1428571,20.7352941 C23.1428571,20.7352941 30.4285714,17.2058824 28.3114286,12.2205882 C24.9857143,7.05882353 17.1428571,10.5882353 15,16.3235294 L15.0085714,18.1764706 L15,16.3235294 C12.8571429,10.5882353 4.20514286,7.05882353 1.71171429,12.2205882 C-0.428571429,17.2058824 5.87142857,20.1617647 5.87142857,20.1617647" stroke="#FFFFFF" fill="none"/> <path d="M5.57142857,21.1764706 C10.2857143,18.5294118 18.8571429,18.5294118 23.5714286,21.1764706 M5.57142857,24.2647059 C10.2857143,21.6176471 18.8571429,21.6176471 23.5714286,24.2647059 M5.57142857,27.3529412 C10.2857143,24.7058824 18.8571429,24.7058824 23.5714286,27.3529412" stroke="#FFFFFF" fill="none"/> </g> <g id="p-bq" stroke-linecap="round" stroke-linejoin="round" transform="translate(3.000000, 4.000000)"> <g fill="#000000"> <ellipse cx="2.61538462" cy="6.22222222" rx="2.3974359" ry="2.44444444"/> <ellipse cx="9.58974359" cy="3.55555556" rx="2.3974359" ry="2.44444444"/> <ellipse cx="17" cy="2.66666667" rx="2.3974359" ry="2.44444444"/> <ellipse cx="24.4102564" cy="3.55555556" rx="2.3974359" ry="2.44444444"/> <ellipse cx="31.3846154" cy="6.22222222" rx="2.3974359" ry="2.44444444"/> </g> <path d="M5.23076923,18.6666667 C12.6410256,17.3333333 23.5384615,17.3333333 28.7692308,18.6666667 L30.9487179,7.55555556 L24.4102564,17.7777778 L24.1487179,5.24444444 L19.6153846,17.3333333 L17,4.44444444 L14.3846154,17.3333333 L9.85128205,5.24444444 L9.58974359,17.7777778 L3.05128205,7.55555556 L5.23076923,18.6666667 Z" stroke="#000000" stroke-width="1.5" fill="#000000"/> <path d="M5.23076923,18.6666667 C5.23076923,20.4444444 6.53846154,20.4444444 7.41025641,22.2222222 C8.28205128,23.5555556 8.28205128,23.1111111 7.84615385,25.3333333 C6.53846154,26.2222222 6.53846154,27.5555556 6.53846154,27.5555556 C5.23076923,28.8888889 6.97435897,29.7777778 6.97435897,29.7777778 C12.6410256,30.6666667 21.3589744,30.6666667 27.025641,29.7777778 C27.025641,29.7777778 28.3333333,28.8888889 27.025641,27.5555556 C27.025641,27.5555556 27.4615385,26.2222222 26.1538462,25.3333333 C25.7179487,23.1111111 25.7179487,23.5555556 26.5897436,22.2222222 C27.4615385,20.4444444 28.7692308,20.4444444 28.7692308,18.6666667 C21.3589744,17.3333333 12.6410256,17.3333333 5.23076923,18.6666667 Z" stroke="#000000" stroke-width="1.5" fill="#000000"/> <path d="M6.97435897,29.7777778 C13.4672777,32.080866 20.5327223,32.080866 27.025641,29.7777778" stroke="#000000" stroke-width="1.5"/> <path d="M6.97435897,21.3333333 C13.4672777,19.0302452 20.5327223,19.0302452 27.025641,21.3333333" stroke="#FFFFFF" fill="none" stroke-width="1.5"/> <line x1="8.28205128" y1="23.5555556" x2="25.7179487" y2="23.5555556" stroke="#FFFFFF" fill="none" stroke-width="1.5"/> <path d="M7.41025641,26.2222222 C13.6372326,28.3241535 20.3627674,28.3241535 26.5897436,26.2222222" stroke="#FFFFFF" fill="none" stroke-width="1.5"/> <path d="M6.53846154,28.8888889 C13.2948481,31.4031829 20.7051519,31.4031829 27.4615385,28.8888889" stroke="#FFFFFF" fill="none" stroke-width="1.5"/> </g> <g id="p-bb" stroke-linecap="round" stroke-linejoin="round" transform="translate(6.000000, 5.000000)" stroke-width="1.5"> <g fill="#000000" stroke="#000000"> <path d="M2.54545455,27.3529412 C5.42181818,26.4970588 11.1236364,27.7323529 14,25.5882353 C16.8763636,27.7323529 22.5781818,26.4970588 25.4545455,27.3529412 C25.4545455,27.3529412 26.8545455,27.8294118 28,29.1176471 C27.4230303,29.9735294 26.6,29.9911765 25.4545455,29.5588235 C22.5781818,28.7029412 16.8763636,29.9647059 14,28.6764706 C11.1236364,29.9647059 5.42181818,28.7029412 2.54545455,29.5588235 C1.39660606,29.9911765 0.574424242,29.9735294 0,29.1176471 C1.14884848,27.4058824 2.54545455,27.3529412 2.54545455,27.3529412 Z"/> <path d="M7.63636364,23.8235294 C9.75757576,26.0294118 18.2424242,26.0294118 20.3636364,23.8235294 C20.7878788,22.5 20.3636364,22.0588235 20.3636364,22.0588235 C20.3636364,19.8529412 18.2424242,18.5294118 18.2424242,18.5294118 C22.9090909,17.2058824 23.3333333,8.38235294 14,4.85294118 C4.66666667,8.38235294 5.09090909,17.2058824 9.75757576,18.5294118 C9.75757576,18.5294118 7.63636364,19.8529412 7.63636364,22.0588235 C7.63636364,22.0588235 7.21212121,22.5 7.63636364,23.8235294 Z"/> <path d="M16.1212121,2.64705882 C16.1212121,3.86533401 15.1715131,4.85294118 14,4.85294118 C12.8284869,4.85294118 11.8787879,3.86533401 11.8787879,2.64705882 C11.8787879,1.42878364 12.8284869,0.441176471 14,0.441176471 C15.1715131,0.441176471 16.1212121,1.42878364 16.1212121,2.64705882 Z"/> </g> <path d="M9.75757576,18.5294118 L18.2424242,18.5294118 M7.63636364,22.0588235 L20.3636364,22.0588235 M14,9.26470588 L14,13.6764706 M11.8787879,11.4705882 L16.1212121,11.4705882" stroke="#FFFFFF" fill="none"/> </g> <g id="p-bn" stroke-linecap="round" stroke-linejoin="round" transform="translate(6.000000, 6.000000)"> <path d="M13.5757576,2.63636364 C22.4848485,3.51515152 27.5757576,9.66666667 27.1515152,28.1212121 L7.63636364,28.1212121 C7.63636364,20.2121212 16.1212121,22.4090909 14.4242424,9.66666667" stroke="#000000" stroke-width="1.5" fill="#000000"/> <path d="M15.2727273,9.66666667 C15.5951515,12.2239394 10.5636364,16.1433333 8.48484848,17.5757576 C5.93939394,19.3333333 6.09212121,21.389697 4.24242424,21.0909091 C3.35830303,20.2648485 5.43878788,18.4193939 4.24242424,18.4545455 C3.39393939,18.4545455 4.40363636,19.5354545 3.39393939,20.2121212 C2.54545455,20.2121212 -0.00254545455,21.0909091 -1.90580876e-06,16.6969697 C-1.90580876e-06,14.9393939 5.09090909,6.15151515 5.09090909,6.15151515 C5.09090909,6.15151515 6.69454545,4.48181818 6.78787879,3.07575758 C6.16848485,2.20224242 6.36363636,1.31818182 6.36363636,0.439393939 C7.21212121,-0.439393939 8.90909091,2.63636364 8.90909091,2.63636364 L10.6060606,2.63636364 C10.6060606,2.63636364 11.2678788,0.885818182 12.7272727,0 C13.5757576,0 13.5757576,2.63636364 13.5757576,2.63636364" stroke="#000000" stroke-width="1.5" fill="#000000"/> <path d="M2.96969697,16.2575758 C2.96969697,16.5002463 2.77975717,16.6969697 2.54545455,16.6969697 C2.31115192,16.6969697 2.12121212,16.5002463 2.12121212,16.2575758 C2.12121212,16.0149052 2.31115192,15.8181818 2.54545455,15.8181818 C2.77975717,15.8181818 2.96969697,16.0149052 2.96969697,16.2575758 Z" stroke="#FFFFFF" stroke-width="1.5" fill="#FFFFFF"/> <path d="M7.6363543,7.46969697 C7.6363543,8.19769267 7.44641868,8.78784979 7.21212121,8.78784979 C6.97782375,8.78784979 6.78788812,8.19769267 6.78788812,7.46969697 C6.78788812,6.74170127 6.97782375,6.15154415 7.21212121,6.15154415 C7.44641868,6.15154415 7.6363543,6.74170127 7.6363543,7.46969697 L7.6363543,7.46969697 Z" stroke="#FFFFFF" stroke-width="1.499967" fill="#FFFFFF" transform="translate(7.212121, 7.469697) rotate(30.000728) translate(-7.212121, -7.469697) "/> <path d="M15.7393939,2.98787879 L15.3575758,4.26212121 L15.7818182,4.39393939 C18.4545455,5.27272727 20.5757576,6.58212121 22.4848485,10.3257576 C24.3939394,14.0693939 25.2424242,19.3860606 24.8181818,28.1212121 L24.7757576,28.5606061 L26.6848485,28.5606061 L26.7272727,28.1212121 C27.1515152,19.2806061 25.9806061,13.3136364 23.969697,9.36787879 C21.9587879,5.42212121 19.0569697,3.53272727 16.1721212,3.07575758 L15.7393939,2.98787879 Z" fill="#FFFFFF"/> </g> <g id="p-br" stroke-linecap="round" stroke-linejoin="round" transform="translate(9.000000, 8.000000)"> <polygon stroke="#000000" stroke-width="1.5" fill="#000000" points="0 26 22 26 22 23.4 0 23.4"/> <polygon stroke="#000000" stroke-width="1.5" fill="#000000" points="2.85185185 19.9333333 4.07407407 17.7666667 17.9259259 17.7666667 19.1481481 19.9333333"/> <polygon stroke="#000000" stroke-width="1.5" fill="#000000" points="2.44444444 23.4 2.44444444 19.9333333 19.5555556 19.9333333 19.5555556 23.4"/> <polygon stroke="#000000" stroke-width="1.5" fill="#000000" points="4.07407407 17.7666667 4.07407407 6.5 17.9259259 6.5 17.9259259 17.7666667"/> <polygon stroke="#000000" stroke-width="1.5" fill="#000000" points="4.07407407 6.5 1.62962963 4.33333333 20.3703704 4.33333333 17.9259259 6.5"/> <polygon stroke="#000000" stroke-width="1.5" fill="#000000" points="1.62962963 4.33333333 1.62962963 0 4.88888889 0 4.88888889 1.73333333 8.96296296 1.73333333 8.96296296 0 13.037037 0 13.037037 1.73333333 17.1111111 1.73333333 17.1111111 0 20.3703704 0 20.3703704 4.33333333"/> <polyline stroke="#FFFFFF" points="2.44444444 22.9666667 19.5555556 22.9666667 19.5555556 22.9666667"/> <line x1="3.25925926" y1="19.5" x2="18.7407407" y2="19.5" stroke="#FFFFFF" fill="none"/> <line x1="4.07407407" y1="17.7666667" x2="17.9259259" y2="17.7666667" stroke="#FFFFFF" fill="none"/> <line x1="4.07407407" y1="6.5" x2="17.9259259" y2="6.5" stroke="#FFFFFF" fill="none"/> <line x1="1.62962963" y1="4.33333333" x2="20.3703704" y2="4.33333333" stroke="#FFFFFF" fill="none"/> </g> <g id="p-bp" transform="translate(10.000000, 8.000000)" fill="#000000" stroke="#000000" stroke-linecap="round" stroke-width="1.5"> <path d="M10,0 C8.15833333,0 6.66666667,1.50129032 6.66666667,3.35483871 C6.66666667,4.10129032 6.90833333,4.78903226 7.31666667,5.35096774 C5.69166667,6.29032258 4.58333333,8.04322581 4.58333333,10.0645161 C4.58333333,11.7670968 5.36666667,13.2851613 6.59166667,14.2832258 C4.09166667,15.1722581 0.416666667,18.9380645 0.416666667,25.5806452 L19.5833333,25.5806452 C19.5833333,18.9380645 15.9083333,15.1722581 13.4083333,14.2832258 C14.6333333,13.2851613 15.4166667,11.7670968 15.4166667,10.0645161 C15.4166667,8.04322581 14.3083333,6.29032258 12.6833333,5.35096774 C13.0916667,4.78903226 13.3333333,4.10129032 13.3333333,3.35483871 C13.3333333,1.50129032 11.8416667,0 10,0 Z"/> </g></defs></svg>
+<header class="top">
+  <div class="row">
+    <div><h1>Daily Opening Drill</h1><div class="sub">London System as White · Caro-Kann &amp; Slav as Black · checked by Stockfish</div></div>
+    <div class="pill"><span>Streak <b id="streak">0</b> days</span><span>Today <b id="todayN">0</b> lines</span><span id="eng">Stockfish loading…</span></div>
+  </div>
+  <nav role="tablist">
+    <button role="tab" data-tab="drill" aria-selected="true">Today</button>
+    <button role="tab" data-tab="spar" aria-selected="false">Spar</button>
+    <button role="tab" data-tab="explore" aria-selected="false">Repertoire</button>
+    <button role="tab" data-tab="progress" aria-selected="false">Progress</button>
+  </nav>
+</header>
+
+<main class="stage">
+  <div class="bw">
+    <div class="board" id="board"><div class="sqs" id="sqs"></div><svg class="arrows" id="arrows" viewBox="0 0 8 8"></svg></div>
+    <div class="under" id="under"></div>
+  </div>
+  <div class="panel" id="panel"></div>
+</main>
+<div class="foot">Your progress is saved to your account when you are signed in, otherwise in this browser. Engine: Stockfish 10 (GPL) running in your browser. Pieces: Cburnett, CC BY-SA 3.0.</div>
+
+<script src="chess.js"></script>
+<script src="repertoire.js"></script>
+<script>
+{
+const R = window.REPERTOIRE;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today = () => new Date().toLocaleDateString('en-CA');
+const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('en-CA'); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const INT = [0, 1, 2, 4, 7, 14, 30, 60];
+const MAXBOX = INT.length - 1;
+const NEW_PER_DAY = 4;
+
+/* ---------- repertoire parsing and book ---------- */
+const ALL = [];
+const BOOK = { white: {}, black: {} };
+const key = fen => fen.split(' ').slice(0, 3).join(' ');
+for (const side of ['white', 'black']) {
+  for (const L of R[side].lines) {
+    const moves = [], notes = [];
+    L.moves.replace(/\{([^}]*)\}|(\S+)/g, (m, c, t) => {
+      if (c !== undefined) { notes[moves.length - 1] = c.trim(); return; }
+      t = t.replace(/^\d+\.+/, ''); if (t) moves.push(t);
+    });
+    const g = new Chess(); const fens = [g.fen()];
+    for (let i = 0; i < moves.length; i++) {
+      const k = key(g.fen()), node = BOOK[side][k] || (BOOK[side][k] = {});
+      const e = node[moves[i]] || (node[moves[i]] = { lines: [], note: '' });
+      e.lines.push(L.id); if (notes[i]) e.note = notes[i];
+      if (!g.move(moves[i])) { console.warn('bad move', L.id, moves[i]); break; }
+      fens.push(g.fen());
+    }
+    ALL.push({ ...L, side, moves, notes, fens, color: side[0] });
+  }
+}
+const byId = Object.fromEntries(ALL.map(l => [l.id, l]));
+const noteFor = (side, fen, san) => ((BOOK[side][key(fen)] || {})[san] || {}).note || '';
+
+/* ---------- saved state ---------- */
+const LS = 'opening-drill-v1';
+const fresh = () => ({ v: 1, upd: 0, lines: {}, days: {}, set: { surprise: 0.3, think: 900 } });
+let S = fresh();
+try { const t = JSON.parse(localStorage.getItem(LS)); if (t && t.v === 1) S = Object.assign(fresh(), t); } catch (e) {}
+let dbRef = null, writing = false, pending = false, saveT = null;
+function save() {
+  S.upd = Date.now();
+  try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
+  clearTimeout(saveT); saveT = setTimeout(flush, 900);
+}
+async function flush() {
+  if (!dbRef) return;
+  if (writing) { pending = true; return; }
+  writing = true;
+  try { await dbRef.set(JSON.parse(JSON.stringify(S))); } catch (e) {}
+  writing = false;
+  if (pending) { pending = false; flush(); }
+}
+(async () => {
+  try {
+    if (!window.claude || !window.claude.use) return;
+    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+    if (!db || !user) return;
+    const id = await user.id(); if (!id) return;
+    dbRef = db.collection('data/users/' + id).doc('drill');
+    const snap = await Promise.race([dbRef.get(), sleep(10000).then(() => null)]);
+    let d = snap && (typeof snap.data === 'function' ? snap.data() : (snap.data !== undefined ? snap.data : snap));
+    if (snap && snap.exists === false) d = null;
+    if (d && d.v === 1 && (d.upd || 0) > (S.upd || 0)) {
+      S = Object.assign(fresh(), d);
+      try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
+      header(); if (tab === 'progress' || (tab === 'drill' && !D.line)) show(tab);
+    } else if (S.upd) flush();
+  } catch (e) {}
+})();
+const lineState = id => S.lines[id] || (S.lines[id] = { box: 0, due: null, reps: 0, lapses: 0 });
+const dayRec = () => S.days[today()] || (S.days[today()] = { n: 0, ok: 0, bad: 0, nw: 0, spar: 0 });
+
+/* ---------- Stockfish ---------- */
+const Eng = { w: null, ready: false, q: Promise.resolve() };
+function bootWorker(url) {
+  return new Promise((res, rej) => {
+    let w; try { w = new Worker(url); } catch (e) { return rej(e); }
+    const t = setTimeout(() => { w.terminate(); rej(new Error('timeout')); }, 12000);
+    w.onmessage = e => { if (e.data === 'uciok') { clearTimeout(t); res(w); } };
+    w.onerror = () => { clearTimeout(t); w.terminate(); rej(new Error('fail')); };
+    w.postMessage('uci');
+  });
+}
+(async () => {
+  const wasm = typeof WebAssembly === 'object';
+  for (const url of wasm ? ['stockfish.wasm.js', 'stockfish.js'] : ['stockfish.js']) {
+    try { Eng.w = await bootWorker(url); break; } catch (e) {}
+  }
+  if (!Eng.w) { $('#eng').textContent = 'Engine unavailable'; return; }
+  Eng.w.postMessage('setoption name Hash value 32');
+  Eng.ready = true; $('#eng').textContent = 'Stockfish ready';
+  if (tab === 'spar' && SP.game) sparTurn();
+})();
+function analyse(fen, { ms = 900, multipv = 1, searchmoves = null } = {}) {
+  const job = () => new Promise(res => {
+    if (!Eng.w) return res(null);
+    const lines = {};
+    Eng.w.onmessage = e => {
+      const s = String(e.data);
+      if (s.startsWith('info') && s.includes(' pv ')) {
+        const mp = +(/ multipv (\d+)/.exec(s) || [0, 1])[1];
+        const sc = / score (cp|mate) (-?\d+)/.exec(s); if (!sc) return;
+        const v = +sc[2]; const cp = sc[1] === 'cp' ? v : (v > 0 ? 10000 - v * 10 : -10000 - v * 10);
+        lines[mp] = { cp, mate: sc[1] === 'mate' ? v : null, pv: s.split(' pv ')[1].trim().split(' ') };
+      } else if (s.startsWith('bestmove')) {
+        res(Object.keys(lines).sort((a, b) => a - b).map(k => ({ ...lines[k], uci: lines[k].pv[0] })));
+      }
+    };
+    Eng.w.postMessage('setoption name MultiPV value ' + multipv);
+    Eng.w.postMessage('position fen ' + fen);
+    Eng.w.postMessage('go movetime ' + ms + (searchmoves ? ' searchmoves ' + searchmoves : ''));
+  });
+  const p = Eng.q.then(job); Eng.q = p.catch(() => null); return p;
+}
+const uciOf = m => m.from + m.to + (m.promotion || '');
+const fmtEval = (cp, mate, pov) => mate != null ? (mate * pov > 0 ? '+M' : '−M') + Math.abs(mate) : ((cp * pov > 0 ? '+' : cp * pov < 0 ? '−' : '') + Math.abs(cp / 100).toFixed(1));
+function sanOfUci(fen, uci) { const g = new Chess(fen); const m = g.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); return m ? m.san : uci; }
+function grade(loss, same) {
+  if (same || loss <= 10) return { k: 'best', t: 'Best move', c: 'ok' };
+  if (loss <= 40) return { k: 'best', t: 'Excellent', c: 'ok' };
+  if (loss <= 90) return { k: 'good', t: 'Good', c: 'ok' };
+  if (loss <= 180) return { k: 'inacc', t: 'Inaccuracy', c: 'wa' };
+  if (loss <= 350) return { k: 'mist', t: 'Mistake', c: 'no' };
+  return { k: 'blun', t: 'Blunder', c: 'no' };
+}
+
+/* ---------- board ---------- */
+const B = { orient: 'w', game: null, myColor: null, enabled: false, sel: null, last: null, arrows: [], onMove: null };
+const sqEls = {};
+(function buildBoard() {
+  const wrap = $('#sqs');
+  for (let i = 0; i < 64; i++) { const d = document.createElement('div'); d.className = 'sq'; wrap.appendChild(d); }
+})();
+function sqName(i) { const r = Math.floor(i / 8), f = i % 8; return B.orient === 'w' ? 'abcdefgh'[f] + (8 - r) : 'abcdefgh'[7 - f] + (r + 1); }
+function center(sq) { const f = sq.charCodeAt(0) - 97, r = +sq[1] - 1; return B.orient === 'w' ? [f + .5, 7 - r + .5] : [7 - f + .5, r + .5]; }
+function render() {
+  const g = B.game; const els = $('#sqs').children;
+  const legal = B.sel ? g.moves({ square: B.sel, verbose: true }).map(m => m.to) : [];
+  const chk = g.in_check() ? g.board().flat().find(p => p && p.type === 'k' && p.color === g.turn()) : null;
+  let kingSq = null;
+  if (chk) { const b = g.board(); for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) { const p = b[r][f]; if (p && p.type === 'k' && p.color === g.turn()) kingSq = 'abcdefgh'[f] + (8 - r); } }
+  for (let i = 0; i < 64; i++) {
+    const sq = sqName(i), el = els[i]; sqEls[sq] = el; el.dataset.sq = sq;
+    const f = sq.charCodeAt(0) - 97, r = +sq[1] - 1;
+    let cls = 'sq' + ((f + r) % 2 === 0 ? ' d' : '');
+    if (B.last && (B.last.from === sq || B.last.to === sq)) cls += ' last';
+    if (B.sel === sq) cls += ' sel';
+    if (kingSq === sq) cls += ' chk';
+    el.className = cls;
+    const p = g.get(sq); let h = '';
+    const row = i % 8 === 0, bot = i >= 56;
+    if (row) h += `<span class="co r">${sq[1]}</span>`;
+    if (bot) h += `<span class="co f">${sq[0]}</span>`;
+    if (p) h += `<svg class="pc" viewBox="0 0 40 40" data-sq="${sq}"><use href="#p-${p.color}${p.type}"/></svg>`;
+    if (legal.includes(sq)) h += `<span class="dot${p ? ' cap' : ''}"></span>`;
+    el.innerHTML = h;
+  }
+  drawArrows();
+}
+function drawArrows() {
+  $('#arrows').innerHTML = B.arrows.map(a => {
+    const [x1, y1] = center(a.from), [x2, y2] = center(a.to);
+    const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, px = -uy, py = ux;
+    const hl = .42, hw = .26, sw = .085, ex = x2 - ux * .12, ey = y2 - uy * .12, bx = ex - ux * hl, by = ey - uy * hl, sx = x1 + ux * .25, sy = y1 + uy * .25;
+    const pts = [[sx + px * sw, sy + py * sw], [bx + px * sw, by + py * sw], [bx + px * hw, by + py * hw], [ex, ey], [bx - px * hw, by - py * hw], [bx - px * sw, by - py * sw], [sx - px * sw, sy - py * sw]];
+    return `<polygon points="${pts.map(p => p.map(n => n.toFixed(3)).join(',')).join(' ')}" fill="${a.color}" opacity=".85"/>`;
+  }).join('');
+}
+const canMove = sq => { const p = B.game && B.game.get(sq); return B.enabled && p && p.color === B.game.turn() && p.color === B.myColor; };
+function tryMove(from, to) {
+  B.sel = null;
+  if (from === to) { render(); return; }
+  const ok = B.game.moves({ square: from, verbose: true }).some(m => m.to === to);
+  if (!ok || !B.onMove) { render(); return; }
+  B.onMove(from, to);
+}
+(function pointer() {
+  const board = $('#board'); let drag = null;
+  const sqAt = (x, y) => { const el = document.elementsFromPoint(x, y).find(e => e.classList && e.classList.contains('sq')); return el ? el.dataset.sq : null; };
+  board.addEventListener('pointerdown', e => {
+    const sq = sqAt(e.clientX, e.clientY); if (!sq) return;
+    if (B.sel && B.sel !== sq && !canMove(sq)) { tryMove(B.sel, sq); return; }
+    if (!canMove(sq)) { if (B.sel) { B.sel = null; render(); } return; }
+    e.preventDefault();
+    const wasSel = B.sel === sq; B.sel = sq; render();
+    const pc = sqEls[sq].querySelector('.pc'); const r = pc.getBoundingClientRect();
+    const gh = pc.cloneNode(true); gh.classList.add('ghost'); gh.style.width = r.width + 'px'; gh.style.height = r.height + 'px';
+    drag = { sq, gh, pc, w: r.width, moved: false, wasSel, x0: e.clientX, y0: e.clientY };
+    board.setPointerCapture(e.pointerId);
+  });
+  board.addEventListener('pointermove', e => {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) return;
+    if (!drag.moved) { drag.moved = true; document.body.appendChild(drag.gh); drag.pc.style.opacity = '.25'; }
+    drag.gh.style.left = (e.clientX - drag.w / 2) + 'px'; drag.gh.style.top = (e.clientY - drag.w / 2) + 'px';
+  });
+  const end = e => {
+    if (!drag) return; const d = drag; drag = null; d.gh.remove(); d.pc.style.opacity = '';
+    if (d.moved) { const to = sqAt(e.clientX, e.clientY); if (to && to !== d.sq) tryMove(d.sq, to); else { render(); } }
+    else if (d.wasSel) { B.sel = null; render(); }
+  };
+  board.addEventListener('pointerup', end); board.addEventListener('pointercancel', end);
+})();
+function flashBoard() { const b = $('#board'); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
+function setBoard(game, orient, myColor, onMove) { B.game = game; B.orient = orient; B.myColor = myColor; B.onMove = onMove; B.sel = null; B.last = null; B.arrows = []; B.enabled = false; render(); }
+
+/* ---------- header ---------- */
+function streak() {
+  let d = today(), n = 0;
+  if (!(S.days[d] && S.days[d].n)) d = addDays(d, -1);
+  while (S.days[d] && S.days[d].n) { n++; d = addDays(d, -1); }
+  return n;
+}
+function header() { $('#streak').textContent = streak(); $('#todayN').textContent = (S.days[today()] || {}).n || 0; }
+
+/* ---------- tabs ---------- */
+let tab = 'drill';
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+function show(t) {
+  tab = t; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
+  ({ drill: drillView, spar: sparView, explore: exploreView, progress: progressView })[t]();
+}
+
+/* =================== TODAY'S DRILL =================== */
+const D = { filter: 'both', queue: [], done: 0, goal: 0, line: null, ply: 0, miss: 0, learn: false, extra: false, game: null, msg: null, built: null };
+function buildQueue() {
+  const t = today(), rec = dayRec();
+  const ok = l => D.filter === 'both' || l.side === D.filter;
+  const due = ALL.filter(l => ok(l) && S.lines[l.id] && S.lines[l.id].due && S.lines[l.id].due <= t).map(l => ({ id: l.id, learn: false }));
+  const fresh = [];
+  let room = Math.max(0, NEW_PER_DAY - rec.nw);
+  for (const side of ['white', 'black']) {
+    if (!(D.filter === 'both' || D.filter === side)) continue;
+    const n = ALL.filter(l => l.side === side && !S.lines[l.id]).slice(0, D.filter === 'both' ? Math.ceil(room / 2) : room);
+    n.forEach(l => fresh.push({ id: l.id, learn: true }));
+  }
+  const q = [];
+  while (due.length || fresh.length) { if (due.length) q.push(due.shift()); if (due.length) q.push(due.shift()); if (fresh.length) q.push(fresh.shift()); }
+  D.queue = q; D.goal = q.length; D.done = 0; D.extra = q.length === 0; D.built = t + D.filter;
+}
+function pickExtra(forceNew) {
+  const ok = l => D.filter === 'both' || l.side === D.filter;
+  const unseen = ALL.filter(l => ok(l) && !S.lines[l.id]);
+  if (forceNew && unseen.length) return { id: unseen[0].id, learn: true };
+  const seen = ALL.filter(l => ok(l) && S.lines[l.id]);
+  if (!seen.length) return unseen.length ? { id: unseen[0].id, learn: true } : null;
+  const w = seen.map(l => { const s = S.lines[l.id]; return (MAXBOX + 1 - s.box) * 2 + s.lapses * 3 + 1; });
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < seen.length; i++) { r -= w[i]; if (r <= 0) return { id: seen[i].id, learn: false }; }
+  return { id: seen[0].id, learn: false };
+}
+function drillView() {
+  if (D.built !== today() + D.filter) buildQueue();
+  if (!D.line) return nextLine();
+  setBoard(D.game, D.line.color, D.line.color, drillMove);
+  const h = D.game.history({ verbose: true }); B.last = h[h.length - 1] || null;
+  if (D.finished) { render(); drillPanel(true); } else { drillPanel(); drillStep(); }
+}
+function nextLine(forceNew) {
+  let item = D.queue.shift();
+  if (!item) { D.extra = true; item = pickExtra(forceNew); }
+  if (!item) { D.line = null; drillPanel(); return; }
+  if (item.learn && S.lines[item.id] && !forceNew) item.learn = false;
+  D.line = byId[item.id]; D.learn = item.learn; D.ply = 0; D.miss = 0; D.finished = false;
+  D.msg = item.learn ? { c: 'hi', h: 'New line: ' + D.line.name, b: 'Follow the blue arrows and read the notes. You will play it from memory in a moment.' }
+                     : { c: '', h: D.line.name, b: 'Play your ' + D.line.side + ' moves from memory.' };
+  if (item.learn) dayRec().nw++;
+  D.game = new Chess();
+  setBoard(D.game, D.line.color, D.line.color, drillMove);
+  drillPanel(); drillStep();
+}
+async function drillStep() {
+  const L = D.line; if (!L) return;
+  if (D.ply >= L.moves.length) return drillFinish();
+  if (D.game.turn() !== L.color) {
+    B.enabled = false; await sleep(D.ply === 0 ? 450 : 380); if (D.line !== L || tab !== 'drill' || D.game.turn() === L.color) return;
+    const m = D.game.move(L.moves[D.ply]); B.last = m; D.ply++; B.arrows = []; render(); drillPanel();
+    return drillStep();
+  }
+  B.enabled = true;
+  if (D.learn) { const m = new Chess(D.game.fen()).move(L.moves[D.ply]); B.arrows = [{ from: m.from, to: m.to, color: 'var(--hint)' }]; }
+  render();
+}
+function drillMove(from, to) {
+  const L = D.line, exp = L.moves[D.ply];
+  const m = D.game.move({ from, to, promotion: 'q' }); if (!m) return render();
+  const rec = dayRec();
+  if (m.san === exp) {
+    B.last = m; B.arrows = []; D.ply++; rec.ok++;
+    const n = L.notes[D.ply - 1];
+    D.msg = { c: 'ok', h: '✓ ' + m.san, b: n || (D.ply >= L.moves.length ? '' : 'Correct.') };
+    render(); drillPanel(); drillStep();
+  } else {
+    D.game.undo(); D.miss++; rec.bad++; flashBoard();
+    const c = new Chess(D.game.fen()).move(exp);
+    B.arrows = [{ from: m.from, to: m.to, color: 'var(--bad)' }, { from: c.from, to: c.to, color: 'var(--good)' }];
+    const n = L.notes[D.ply];
+    D.msg = { c: 'no', h: m.san + ' is not your move here', b: 'Your repertoire plays ' + exp + '. ' + (n ? n + ' ' : '') + 'Play it on the board.' };
+    render(); drillPanel(); save();
+  }
+}
+function drillFinish() {
+  const L = D.line, s = lineState(L.id), t = today(), rec = dayRec();
+  if (D.finished) return; D.finished = true;
+  B.enabled = false;
+  if (D.learn) {
+    s.due = t; s.reps = 0;
+    D.queue.splice(Math.min(2, D.queue.length), 0, { id: L.id, learn: false });
+    D.msg = { c: 'hi', h: 'Line learned', b: 'Next time no arrows. It comes back in a couple of lines.' };
+  } else {
+    s.reps++; rec.n++;
+    if (D.miss === 0) { s.box = Math.min(MAXBOX, s.box + 1); s.due = addDays(t, INT[s.box]); D.msg = { c: 'ok', h: 'Perfect line', b: 'Next review in ' + INT[s.box] + (INT[s.box] === 1 ? ' day.' : ' days.') }; }
+    else { s.lapses++; s.box = 1; s.due = addDays(t, 1); D.queue.splice(Math.min(3, D.queue.length), 0, { id: L.id, learn: false }); D.msg = { c: 'wa', h: D.miss + (D.miss === 1 ? ' slip' : ' slips') + ' in this line', b: 'It comes back in a few lines today, and again tomorrow.' }; }
+    if (!D.extra) D.done++;
+  }
+  save(); header(); drillPanel(true);
+}
+function drillPanel(finished) {
+  const L = D.line;
+  const pct = D.goal ? Math.round(100 * D.done / D.goal) : 100;
+  let movesH = '';
+  if (L) {
+    const shown = D.learn ? L.moves.length : D.ply;
+    for (let i = 0; i < shown; i++) movesH += (i % 2 === 0 ? `<span class="n">${i / 2 + 1}.</span>` : '') + `<span class="${i === D.ply - 1 ? 'cur' : ''}">${esc(L.moves[i])}</span>`;
+    if (!D.learn && D.ply < L.moves.length) movesH += '<span class="n">…</span>';
+  }
+  const m = D.msg || { c: '', h: '', b: '' };
+  $('#panel').innerHTML = `
+  <div class="card">
+    <div class="chips" style="margin-bottom:12px">${['both', 'white', 'black'].map(f => `<button class="chip" data-f="${f}" aria-pressed="${D.filter === f}">${f === 'both' ? 'Both sides' : f === 'white' ? 'White: London' : 'Black: Caro/Slav'}</button>`).join('')}</div>
+    <h2>${D.extra ? 'Bonus practice' : 'Today: ' + D.done + ' of ' + D.goal + ' lines'}</h2>
+    <div class="prog" style="margin:8px 0 4px"><i style="width:${D.extra ? 100 : pct}%"></i></div>
+    <div class="small mute">${D.extra ? 'Today\'s set is done. Keep going as long as you like: weakest lines come up most.' : 'Due reviews first, plus up to ' + NEW_PER_DAY + ' new lines a day.'}</div>
+  </div>
+  ${L ? `<div class="card">
+    <div class="small mute">${L.side === 'white' ? 'White · London System' : 'Black · ' + (L.moves[0] === 'e4' ? 'Caro-Kann' : 'Slav set-up')}</div>
+    <div class="coach ${m.c}" aria-live="polite" style="margin:8px 0 12px"><strong>${esc(m.h)}</strong><span>${esc(m.b)}</span></div>
+    <div class="mv">${movesH}</div>
+  </div>` : `<div class="card"><h3>Nothing left to drill</h3><p class="mute">Choose another side above.</p></div>`}`;
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { D.filter = b.dataset.f; D.line = null; buildQueue(); nextLine(); });
+  const u = $('#under'); u.innerHTML = '';
+  const add = (t, f, cls) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = f; u.appendChild(b); return b; };
+  if (finished || !L) { add(D.queue.length || !D.extra ? 'Next line' : 'Another line', () => nextLine(), 'pri'); add('Learn a new line', () => nextLine(true)); }
+  else {
+    add('Hint', () => { if (!B.enabled) return; D.miss++; dayRec().bad++; const c = new Chess(D.game.fen()).move(L.moves[D.ply]); B.arrows = [{ from: c.from, to: c.to, color: 'var(--hint)' }]; D.msg = { c: 'hi', h: 'Hint: ' + L.moves[D.ply], b: L.notes[D.ply] || '' }; render(); drillPanel(); }, 'ghosty');
+    add('Skip line', () => nextLine(), 'ghosty');
+  }
+}
+
+/* =================== SPAR =================== */
+const SP = { side: 'white', game: null, hist: [], inBook: true, leftAt: null, busy: false, msg: null, pause: null, evalTxt: '', pre: null, stats: null, token: 0 };
+function sparView() { if (!SP.game) return sparNew(SP.side); setBoardKeep(); const h = SP.game.history({ verbose: true }); B.last = h[h.length - 1] || null; render(); sparPanel(); if (!SP.busy && !SP.pause && SP.game.turn() !== SP.side[0]) sparTurn(); }
+function setBoardKeep() { B.game = SP.game; B.orient = SP.side[0]; B.myColor = SP.side[0]; B.onMove = sparMove; B.enabled = !SP.busy && !SP.pause && SP.game.turn() === SP.side[0] && !SP.game.game_over(); render(); }
+function sparNew(side) {
+  SP.token++; SP.busy = false; SP.side = side; SP.game = new Chess(); SP.hist = []; SP.inBook = true; SP.leftAt = null; SP.pause = null; SP.pre = null; SP.evalTxt = '';
+  SP.stats = { book: 0, miss: 0, best: 0, good: 0, inacc: 0, mist: 0, blun: 0 };
+  SP.msg = { c: '', h: 'New game as ' + side, b: 'Your opponent mixes your book lines with surprise moves picked by Stockfish. Stay in book, then find good moves on your own.' };
+  setBoard(SP.game, side[0], side[0], sparMove);
+  sparPanel(); sparTurn();
+}
+const myBook = () => BOOK[SP.side][key(SP.game.fen())] || null;
+async function sparTurn() {
+  const g = SP.game, tok = SP.token;
+  if (tab !== 'spar') return;
+  if (g.game_over()) { B.enabled = false; SP.msg = { c: 'hi', h: g.in_checkmate() ? (g.turn() === SP.side[0] ? 'Checkmated' : 'Checkmate. You win!') : 'Draw', b: 'Start a new game to drill more positions.' }; sparPanel(); render(); return; }
+  if (g.turn() === SP.side[0]) {
+    B.enabled = true; render();
+    if (!myBook() && Eng.ready) { const fen = g.fen(); SP.pre = { fen, p: analyse(fen, { ms: S.set.think + 300, multipv: 3 }) }; }
+    sparPanel(); return;
+  }
+  if (!Eng.ready) { SP.msg = { c: 'hi', h: 'Waiting for Stockfish…', b: 'The engine is still loading.' }; sparPanel(); return; }
+  SP.busy = true; B.enabled = false; sparPanel();
+  const fen = g.fen(), node = BOOK[SP.side][key(fen)];
+  let san = null;
+  const t0 = Date.now();
+  if (node && Math.random() > S.set.surprise) {
+    const opts = Object.entries(node); const w = opts.map(([, e]) => e.lines.reduce((a, id) => a + 1 + (MAXBOX - ((S.lines[id] || {}).box || 0)), 0));
+    let r = Math.random() * w.reduce((a, b) => a + b, 0); san = opts[0][0];
+    for (let i = 0; i < opts.length; i++) { r -= w[i]; if (r <= 0) { san = opts[i][0]; break; } }
+  } else {
+    const res = await analyse(fen, { ms: S.set.think, multipv: 4 }); if (tok !== SP.token) return;
+    if (res && res.length) {
+      const bookS = new Set(node ? Object.keys(node) : []);
+      const all = res.map(l => ({ ...l, san: sanOfUci(fen, l.uci) }));
+      let c = all.filter(l => l.cp >= all[0].cp - 70 && !bookS.has(l.san));
+      if (!c.length) c = all.filter(l => l.cp >= all[0].cp - 70);
+      san = c[Math.floor(Math.random() * c.length)].san;
+    }
+  }
+  await sleep(Math.max(0, 450 - (Date.now() - t0))); if (tok !== SP.token) return;
+  const m = g.move(san); B.last = m; SP.busy = false;
+  SP.hist.push({ san: m.san, k: node && node[m.san] ? 'bk' : '' });
+  if (SP.inBook && !myBook() && !(node && node[m.san] && g.game_over())) {
+    if (!BOOK[SP.side][key(g.fen())]) { SP.inBook = false; SP.leftAt = SP.hist.length; SP.msg = { c: 'hi', h: (node ? 'Out of book after ' : 'Book complete. Opponent played ') + m.san, b: !node || node[m.san] ? 'Your prepared line is complete. From here, find good moves yourself: Stockfish grades every one.' : m.san + ' is a surprise. Think about the plans and find a good move: Stockfish grades it.' }; }
+  }
+  if (tab !== 'spar') return;
+  B.arrows = []; render(); sparPanel(); sparTurn();
+}
+async function sparMove(from, to) {
+  const g = SP.game, fen = g.fen(), node = myBook(), tok = SP.token;
+  const m = g.move({ from, to, promotion: 'q' }); if (!m) return render();
+  B.last = m; B.enabled = false; B.arrows = []; render();
+  if (node) {
+    const exp = Object.keys(node)[0];
+    if (node[m.san]) { SP.stats.book++; SP.hist.push({ san: m.san, k: 'bk' }); SP.msg = { c: 'ok', h: '✓ ' + m.san + ' · book', b: node[m.san].note || 'Right out of your repertoire.' }; sparPanel(); return sparTurn(); }
+    SP.stats.miss++; dayRec().bad++; flashBoard();
+    g.undo(); B.last = null;
+    const c = new Chess(fen).move(exp);
+    B.arrows = [{ from: m.from, to: m.to, color: 'var(--bad)' }, { from: c.from, to: c.to, color: 'var(--good)' }];
+    SP.msg = { c: 'no', h: m.san + ' leaves your repertoire', b: 'Your book move is ' + exp + '. ' + (node[exp].note ? node[exp].note + ' ' : '') + 'Play it on the board.' };
+    B.enabled = true; render(); sparPanel(); save(); return;
+  }
+  SP.busy = true; SP.msg = { c: 'hi', h: 'Stockfish is checking ' + m.san + '…', b: '' }; sparPanel();
+  let res = SP.pre && SP.pre.fen === fen ? await SP.pre.p : await analyse(fen, { ms: S.set.think + 300, multipv: 3 });
+  if (tok !== SP.token) return;
+  if (!res || !res.length) { SP.busy = false; SP.hist.push({ san: m.san, k: '' }); sparPanel(); return sparTurn(); }
+  const best = res[0], uci = uciOf(m);
+  let mine = res.find(l => l.uci === uci);
+  if (!mine) { const r2 = await analyse(fen, { ms: S.set.think, searchmoves: uci }); if (tok !== SP.token) return; mine = r2 && r2[0] ? r2[0] : best; }
+  if (tab !== 'spar') { SP.busy = false; SP.hist.push({ san: m.san, k: '' }); return; }
+  const loss = Math.max(0, best.cp - mine.cp), G = grade(loss, best.uci === uci);
+  SP.stats[G.k]++; SP.busy = false;
+  SP.evalTxt = fmtEval(mine.cp * (SP.side === 'white' ? 1 : -1), mine.mate != null ? mine.mate * (SP.side === 'white' ? 1 : -1) : null, 1);
+  const bestSan = sanOfUci(fen, best.uci);
+  const line = (() => { const t = new Chess(fen); const out = []; for (const u of best.pv.slice(0, 6)) { const x = t.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }); if (!x) break; out.push(x.san); } return out.join(' '); })();
+  SP.hist.push({ san: m.san, k: G.k });
+  if (best.uci !== uci) { const b = new Chess(fen).move({ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), promotion: best.uci[4] || 'q' }); if (b) B.arrows = [{ from: b.from, to: b.to, color: 'var(--good)' }]; }
+  SP.msg = { c: G.c, h: m.san + ' · ' + G.t, b: best.uci === uci ? 'Stockfish agrees.' : 'Best was ' + bestSan + (loss > 40 ? ' (you lost ' + (loss / 100).toFixed(1) + ' pawns). Best line: ' + line : '.') };
+  render();
+  if (G.k === 'mist' || G.k === 'blun') { SP.pause = { fen }; flashBoard(); sparPanel(); save(); return; }
+  sparPanel(); sparTurn();
+}
+function sparPanel() {
+  const s = SP.stats || {}, m = SP.msg || { c: '', h: '', b: '' };
+  let h = '';
+  SP.hist.forEach((x, i) => { if (i % 2 === 0) h += `<span class="n">${i / 2 + 1}.</span>`; if (SP.leftAt === i) h += '<span class="n">|</span>'; h += `<span class="${x.k}">${esc(x.san)}</span>`; });
+  const graded = s.best + s.good + s.inacc + s.mist + s.blun;
+  const acc = graded ? Math.round(100 * (s.best + s.good + s.inacc * .5) / graded) : null;
+  $('#panel').innerHTML = `
+  <div class="card">
+    <div class="chips" style="margin-bottom:10px"><button class="chip" data-s="white" aria-pressed="${SP.side === 'white'}">Play White (London)</button><button class="chip" data-s="black" aria-pressed="${SP.side === 'black'}">Play Black (Caro/Slav)</button></div>
+    <div class="coach ${m.c}" aria-live="polite"><strong>${esc(m.h)}</strong><span>${esc(m.b)}</span></div>
+  </div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap"><h3>${SP.inBook ? 'In book' : 'Out of book'}</h3>${SP.evalTxt ? `<span class="evalbar">Eval for you ${esc(SP.evalTxt)}</span>` : ''}</div>
+    <div class="mv" style="margin:6px 0 12px">${h || '<span class="mute">No moves yet</span>'}</div>
+    <div class="small mute">Book ${s.book || 0} · slips ${s.miss || 0}${graded ? ` · engine-graded ${graded}, accuracy ${acc}% · mistakes ${s.mist} · blunders ${s.blun}` : ''}</div>
+  </div>
+  <div class="card">
+    <h3>Opponent</h3>
+    <label class="small" for="sur">Surprise moves: <b id="surv">${Math.round(S.set.surprise * 100)}%</b> of book positions</label>
+    <input id="sur" type="range" min="0" max="100" step="5" value="${Math.round(S.set.surprise * 100)}" style="width:100%">
+    <label class="small" for="thk">Stockfish thinking time: <b id="thkv">${(S.set.think / 1000).toFixed(1)}s</b></label>
+    <input id="thk" type="range" min="300" max="3000" step="100" value="${S.set.think}" style="width:100%">
+  </div>`;
+  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => sparNew(b.dataset.s));
+  $('#sur').oninput = e => { S.set.surprise = e.target.value / 100; $('#surv').textContent = e.target.value + '%'; save(); };
+  $('#thk').oninput = e => { S.set.think = +e.target.value; $('#thkv').textContent = (S.set.think / 1000).toFixed(1) + 's'; save(); };
+  const u = $('#under'); u.innerHTML = '';
+  const add = (t, f, cls, dis) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = f; b.disabled = !!dis; u.appendChild(b); };
+  if (SP.pause) {
+    add('Take back and retry', () => { SP.game.undo(); SP.hist.pop(); SP.pause = null; B.last = null; SP.msg = { c: 'hi', h: 'Your move again', b: 'Look for the green-arrow idea, or find another good move.' }; B.enabled = true; render(); sparPanel(); }, 'pri');
+    add('Keep the move', () => { SP.pause = null; B.arrows = []; sparPanel(); sparTurn(); });
+  } else {
+    add('New game', () => sparNew(SP.side), 'pri');
+    add('Hint', sparHint, 'ghosty', SP.busy || !B.enabled);
+  }
+}
+async function sparHint() {
+  const g = SP.game, node = myBook(), fen = g.fen();
+  if (node) { const exp = Object.keys(node)[0]; const c = new Chess(fen).move(exp); B.arrows = [{ from: c.from, to: c.to, color: 'var(--hint)' }]; SP.msg = { c: 'hi', h: 'Book: ' + exp, b: node[exp].note || '' }; SP.stats.miss++; render(); sparPanel(); return; }
+  SP.msg = { c: 'hi', h: 'Asking Stockfish…', b: '' }; sparPanel();
+  const res = SP.pre && SP.pre.fen === fen ? await SP.pre.p : await analyse(fen, { ms: S.set.think, multipv: 1 });
+  if (!res || !res[0] || SP.game.fen() !== fen) return;
+  const b = new Chess(fen).move({ from: res[0].uci.slice(0, 2), to: res[0].uci.slice(2, 4), promotion: 'q' });
+  B.arrows = [{ from: b.from, to: b.to, color: 'var(--hint)' }]; SP.msg = { c: 'hi', h: 'Stockfish suggests ' + b.san, b: 'Try to see why before you play it.' }; render(); sparPanel();
+}
+
+/* =================== REPERTOIRE (explore) =================== */
+const X = { side: 'white', id: null, ply: 0 };
+function exploreView() {
+  if (!X.id || byId[X.id].side !== X.side) { X.id = R[X.side].lines[0].id; X.ply = 0; }
+  const L = byId[X.id]; const g = new Chess(L.fens[X.ply]);
+  setBoard(g, L.color, null, null);
+  if (X.ply > 0) { const t = new Chess(L.fens[X.ply - 1]); B.last = t.move(L.moves[X.ply - 1]); }
+  if (X.ply < L.moves.length) { const t = new Chess(L.fens[X.ply]).move(L.moves[X.ply]); B.arrows = [{ from: t.from, to: t.to, color: t.color === L.color ? 'var(--good)' : 'var(--hint)' }]; }
+  render();
+  const rep = R[X.side];
+  const note = X.ply > 0 ? L.notes[X.ply - 1] : '';
+  $('#panel').innerHTML = `
+  <div class="card">
+    <div class="chips" style="margin-bottom:12px"><button class="chip" data-x="white" aria-pressed="${X.side === 'white'}">White: London</button><button class="chip" data-x="black" aria-pressed="${X.side === 'black'}">Black: Caro-Kann &amp; Slav</button></div>
+    <h2>${esc(rep.name)}</h2><p class="mute" style="margin:4px 0 0">${esc(rep.summary)}</p>
+    <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">Plans to remember</summary><ul class="plans">${rep.plans.map(p => `<li>${esc(p)}</li>`).join('')}</ul></details>
+  </div>
+  <div class="card">
+    <h3>${esc(L.name)}</h3>
+    <div class="mv" style="margin:6px 0 10px">${L.moves.map((s, i) => (i % 2 === 0 ? `<span class="n">${i / 2 + 1}.</span>` : '') + `<button data-p="${i + 1}" class="${X.ply === i + 1 ? 'cur' : ''}">${esc(s)}</button>`).join('')}</div>
+    <div class="coach ${note ? 'ok' : ''}"><strong>${X.ply ? 'After ' + esc(L.moves[X.ply - 1]) : 'Start'}</strong><span>${esc(note || (X.ply < L.moves.length ? 'Green arrow: your move. Blue arrow: opponent\'s.' : 'End of the prepared line. Stockfish takes over in Spar.'))}</span></div>
+  </div>
+  <div class="card"><h3>All ${rep.lines.length} lines</h3><div class="lines">${rep.lines.map(l => { const s = S.lines[l.id]; const bx = s ? s.box : 0; return `<button class="ln ${l.id === X.id ? 'on' : ''}" data-l="${l.id}"><span class="nm">${esc(l.name)}</span><span class="meter">${[1, 2, 3, 4, 5].map(i => `<i class="${bx >= i ? 'f' : ''}"></i>`).join('')}</span></button>`; }).join('')}</div></div>`;
+  document.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { X.side = b.dataset.x; X.id = null; exploreView(); });
+  document.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { X.id = b.dataset.l; X.ply = 0; exploreView(); });
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { X.ply = +b.dataset.p; exploreView(); });
+  const u = $('#under'); u.innerHTML = '';
+  [['⏮ Start', () => 0], ['◀ Back', p => Math.max(0, p - 1)], ['Next ▶', p => Math.min(L.moves.length, p + 1)], ['End ⏭', () => L.moves.length]].forEach(([t, f], i) => {
+    const b = document.createElement('button'); b.className = 'btn' + (i === 2 ? ' pri' : ''); b.textContent = t; b.onclick = () => { X.ply = f(X.ply); exploreView(); }; u.appendChild(b);
+  });
+  const d = document.createElement('button'); d.className = 'btn ghosty'; d.textContent = 'Drill this line now';
+  d.onclick = () => { D.queue.unshift({ id: L.id, learn: !S.lines[L.id] }); D.line = null; show('drill'); if (D.line && D.line.id !== L.id) nextLine(); };
+  u.appendChild(d);
+}
+document.addEventListener('keydown', e => {
+  if (tab !== 'explore' || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const L = byId[X.id]; if (!L) return;
+  if (e.key === 'ArrowRight') { X.ply = Math.min(L.moves.length, X.ply + 1); exploreView(); }
+  if (e.key === 'ArrowLeft') { X.ply = Math.max(0, X.ply - 1); exploreView(); }
+});
+
+/* =================== PROGRESS =================== */
+let confirmReset = false;
+function progressView() {
+  setBoard(new Chess(), 'w', null, null);
+  const t = today(), ls = ALL.map(l => S.lines[l.id]);
+  const mastered = ls.filter(s => s && s.box >= 4).length, learning = ls.filter(s => s && s.box < 4).length, unseen = ls.filter(s => !s).length;
+  const due = ls.filter(s => s && s.due && s.due <= t).length;
+  const days = [...Array(14)].map((_, i) => addDays(t, i - 13));
+  const vals = days.map(d => (S.days[d] || {}).n || 0), mx = Math.max(5, ...vals);
+  const tot = Object.values(S.days).reduce((a, d) => ({ ok: a.ok + (d.ok || 0), bad: a.bad + (d.bad || 0) }), { ok: 0, bad: 0 });
+  const acc = tot.ok + tot.bad ? Math.round(100 * tot.ok / (tot.ok + tot.bad)) : null;
+  const row = l => { const s = S.lines[l.id]; return `<tr><td>${esc(l.name)}</td><td>${l.side === 'white' ? 'White' : 'Black'}</td><td><span class="meter">${[1, 2, 3, 4, 5].map(i => `<i class="${s && s.box >= i ? 'f' : ''}"></i>`).join('')}</span></td><td style="white-space:nowrap">${s ? (s.due <= t ? 'Today' : esc(s.due)) : 'New'}</td></tr>`; };
+  $('#panel').innerHTML = `
+  <div class="card"><div class="stats">
+    <div class="stat"><b>${streak()}</b><span>day streak</span></div>
+    <div class="stat"><b>${mastered}</b><span>lines mastered of ${ALL.length}</span></div>
+    <div class="stat"><b>${learning}</b><span>learning</span></div>
+    <div class="stat"><b>${acc == null ? '–' : acc + '%'}</b><span>move accuracy</span></div>
+  </div></div>
+  <div class="card"><h3>Lines drilled, last 14 days</h3>
+    <div class="bars">${vals.map((v, i) => `<div class="${v ? '' : 'z'}" style="height:${Math.max(2, 100 * v / mx)}%" title="${days[i]}: ${v}"></div>`).join('')}</div>
+    <div class="bx"><span>${days[0].slice(5)}</span><span>today: ${vals[13]}</span></div>
+    <p class="small mute" style="margin:10px 0 0">${due} due now · ${unseen} not started. A line is mastered after 4 perfect reviews in a row, spaced out over about two weeks.</p>
+  </div>
+  <div class="card"><h3>Every line</h3><div class="scroll"><table style="width:100%;border-collapse:collapse;font-size:14px" class="stack">
+    <thead><tr><th align="left">Line</th><th align="left">Side</th><th align="left">Mastery</th><th align="left">Next</th></tr></thead><tbody>${ALL.map(row).join('')}</tbody></table></div>
+    <div class="confirm">${confirmReset ? '<span>Erase all progress?</span><button class="btn" id="rsYes" style="border-color:var(--bad);color:var(--bad)">Yes, erase</button><button class="btn" id="rsNo">Cancel</button>' : '<button class="btn ghosty" id="rs">Reset progress</button>'}</div>
+  </div>`;
+  const rs = $('#rs'); if (rs) rs.onclick = () => { confirmReset = true; progressView(); };
+  const y = $('#rsYes'); if (y) y.onclick = () => { const set = S.set; S = fresh(); S.set = set; confirmReset = false; D.built = null; D.line = null; save(); header(); progressView(); };
+  const n = $('#rsNo'); if (n) n.onclick = () => { confirmReset = false; progressView(); };
+  $('#under').innerHTML = '<span class="small mute">Come back daily: reviews are spaced 1, 2, 4, 7, 14, 30 and 60 days apart.</span>';
+}
+
+header(); show('drill');
+}
+</script>
+<style>th,td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5.5em;margin-inline-start:-6em;color:var(--mute)}}</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>
