@@ -83,6 +83,7 @@ ul.plans{margin:8px 0 0;padding-left:20px}ul.plans li{margin:4px 0}
 .bx{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:4px}
 .evalbar{font:700 15px Archivo;white-space:nowrap}
 .hide{display:none!important}
+.mk{position:absolute;top:-9%;right:-9%;width:42%;height:42%;border-radius:50%;display:grid;place-items:center;color:#fff;font:800 clamp(9px,1.7vw,15px)/1 Archivo,sans-serif;z-index:6;box-shadow:0 2px 4px rgba(0,0,0,.35);border:2px solid #fff;pointer-events:none;letter-spacing:-.04em}
 .grp{font:700 14px Archivo,sans-serif;color:var(--mute);margin:10px 0 2px}.grp:first-child{margin-top:0}
 .bdg{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 4px;border-radius:99px;color:#fff;font:800 11px/1 Archivo,sans-serif;margin-left:4px;vertical-align:1px}
 .mvhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.mvhead .bdg{min-width:28px;height:28px;font-size:14px;margin:0}.mvhead strong{font:700 20px Archivo}
@@ -256,7 +257,7 @@ const fmtEval = (cp, mate, pov) => mate != null ? (mate * pov > 0 ? '+M' : '−M
 function sanOfUci(fen, uci) { const g = new Chess(fen); const m = g.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); return m ? m.san : uci; }
 
 /* ---------- board ---------- */
-const B = { orient: 'w', game: null, myColor: null, enabled: false, sel: null, last: null, arrows: [], onMove: null };
+const B = { orient: 'w', game: null, myColor: null, enabled: false, sel: null, last: null, arrows: [], onMove: null, mark: null };
 const sqEls = {};
 (function buildBoard() {
   const wrap = $('#sqs');
@@ -283,6 +284,7 @@ function render() {
     if (row) h += `<span class="co r">${sq[1]}</span>`;
     if (bot) h += `<span class="co f">${sq[0]}</span>`;
     if (p) h += `<svg class="pc" viewBox="0 0 40 40" data-sq="${sq}"><use href="#p-${p.color}${p.type}"/></svg>`;
+    if (p && B.mark && B.mark.sq === sq && CLS[B.mark.k]) h += `<span class="mk" style="background:${CLS[B.mark.k].col}" title="${CLS[B.mark.k].t}">${CLS[B.mark.k].s}</span>`;
     if (legal.includes(sq)) h += `<span class="dot${p ? ' cap' : ''}"></span>`;
     el.innerHTML = h;
   }
@@ -333,7 +335,7 @@ function tryMove(from, to) {
   board.addEventListener('pointerup', end); board.addEventListener('pointercancel', end);
 })();
 function flashBoard() { const b = $('#board'); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
-function setBoard(game, orient, myColor, onMove) { B.game = game; B.orient = orient; B.myColor = myColor; B.onMove = onMove; B.sel = null; B.last = null; B.arrows = []; B.enabled = false; render(); }
+function setBoard(game, orient, myColor, onMove) { B.game = game; B.orient = orient; B.myColor = myColor; B.onMove = onMove; B.sel = null; B.last = null; B.arrows = []; B.mark = null; B.enabled = false; render(); }
 
 /* ---------- header ---------- */
 function streak() {
@@ -405,7 +407,7 @@ async function drillStep() {
   if (D.ply >= L.moves.length) return drillFinish();
   if (D.game.turn() !== L.color) {
     B.enabled = false; await sleep(D.ply === 0 ? 450 : 380); if (D.line !== L || tab !== 'drill' || D.game.turn() === L.color) return;
-    const m = D.game.move(L.moves[D.ply]); B.last = m; D.ply++; B.arrows = []; render(); drillPanel();
+    const m = D.game.move(L.moves[D.ply]); B.last = m; D.ply++; B.arrows = []; B.mark = null; render(); drillPanel();
     return drillStep();
   }
   B.enabled = true;
@@ -418,7 +420,7 @@ function drillMove(from, to) {
   const m = D.game.move({ from, to, promotion: 'q' }); if (!m) return render();
   const rec = dayRec();
   if (m.san === exp) {
-    B.last = m; B.arrows = []; D.ply++; rec.ok++;
+    B.last = m; B.arrows = []; B.mark = { sq: m.to, k: 'book' }; D.ply++; rec.ok++;
     const n = L.notes[D.ply - 1];
     D.msg = { c: 'ok', h: '✓ ' + m.san, b: n || ideaOf(fen0, m.san) };
     render(); drillPanel(); drillStep();
@@ -590,7 +592,15 @@ function gBoard(G) {
     B.game = G.game; const hv = G.game.history({ verbose: true }); B.last = hv[hv.length - 1] || null;
     B.enabled = !G.busy && !G.pause && G.game.turn() === uc && !G.game.game_over();
   }
+  B.mark = gMark(G);
   render();
+}
+function gMark(G) {
+  const i = G.view != null ? G.view : G.sel, h = G.hist[i];
+  if (!h || !h.k) return null;
+  const to = h.to || (new Chess(h.fen).move(h.san) || {}).to;
+  const bd = G.view != null ? new Chess(h.after) : G.game, p = to && bd.get(to);
+  return p && p.color === h.color ? { sq: to, k: h.k } : null;
 }
 function gNew(G, side) {
   G.token++; Object.assign(G, { side, game: new Chess(), hist: [], view: null, sel: null, inBook: true, busy: false, pause: null, pre: null, prevWp: null, lastTo: null, evalW: '' });
@@ -640,7 +650,7 @@ async function gTurn(G) {
   await sleep(Math.max(0, 450 - (Date.now() - t0))); if (tok !== G.token) return;
   const m = g.move(san); G.busy = false;
   const note = node && node[m.san] ? node[m.san].note : '';
-  G.hist.push({ san: m.san, color: m.color, by: 'opp', fen, after: g.fen(), k: fromBook ? 'book' : null, why: fromBook ? 'A move from your repertoire file.' : '', idea: note || ideaOf(fen, m.san, res && res[0] ? res[0].pv : null, G.lastTo) });
+  G.hist.push({ san: m.san, color: m.color, by: 'opp', to: m.to, fen, after: g.fen(), k: fromBook ? 'book' : null, why: fromBook ? 'A move from your repertoire file.' : '', idea: note || ideaOf(fen, m.san, res && res[0] ? res[0].pv : null, G.lastTo) });
   G.lastTo = m.to;
   if (G.inBook && !BOOK[G.side][key(g.fen())]) {
     G.inBook = false;
@@ -654,7 +664,7 @@ async function gUserMove(G, from, to) {
   const g = G.game, fen = g.fen(), tok = G.token, node = BOOK[G.side][key(fen)];
   const m = g.move({ from, to, promotion: 'q' }); if (!m) return render();
   B.last = m; B.enabled = false; B.arrows = []; render();
-  const push = o => { G.hist.push(Object.assign({ san: m.san, color: m.color, by: 'me', fen, after: g.fen(), uci: uciOf(m) }, o)); G.sel = G.hist.length - 1; G.lastTo = m.to; };
+  const push = o => { G.hist.push(Object.assign({ san: m.san, color: m.color, by: 'me', fen, after: g.fen(), uci: uciOf(m), to: m.to }, o)); G.sel = G.hist.length - 1; G.lastTo = m.to; B.mark = gMark(G); render(); };
   if (G.kind === 'spar' && node) {
     if (node[m.san]) { dayRec().ok++; push({ k: 'book', why: 'Straight out of your repertoire.', idea: node[m.san].note || ideaOf(fen, m.san, null, G.lastTo) }); G.msg = { c: 'ok', h: '✓ ' + m.san + ' · book', b: '' }; gPanel(G); return gTurn(G); }
     dayRec().bad++; flashBoard(); g.undo(); B.last = null;
