@@ -73,7 +73,7 @@ nav button:focus-visible,.btn:focus-visible,.chip:focus-visible,.ln:focus-visibl
 .ln{display:flex;gap:10px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 12px;cursor:pointer;min-height:44px;width:100%}
 .ln.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .ln .nm{flex:1}
-.meter{display:flex;gap:3px}.meter i{width:8px;height:8px;border-radius:2px;background:var(--line)}.meter i.f{background:var(--good)}
+.meter{display:flex;gap:2px;flex-wrap:wrap;max-width:90px}.meter i{width:7px;height:7px;border-radius:2px;background:var(--line)}.meter i.f{background:var(--good)}
 ul.plans{margin:8px 0 0;padding-left:20px}ul.plans li{margin:4px 0}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
 .stat b{display:block;font:800 clamp(28px,4vw,40px)/1 Archivo}.stat span{font-size:14px;color:var(--mute)}
@@ -110,10 +110,10 @@ input[type=range]{width:100%;accent-color:var(--good);min-height:32px}.tog{displ
 <header class="top">
   <div class="row">
     <div><h1>Daily Opening Drill</h1><div class="sub">White: Accelerated London · Black: Caro-Kann vs 1.e4, Slav vs 1.d4 · checked by Stockfish</div></div>
-    <div class="pill"><span>Streak <b id="streak">0</b> days</span><span>Today <b id="todayN">0</b> lines</span><span id="eng">Stockfish loading…</span></div>
+    <div class="pill"><span>Mastered <b id="mastN">0</b> of <b id="totN">0</b> lines</span><span id="eng">Stockfish loading…</span></div>
   </div>
   <nav role="tablist">
-    <button role="tab" data-tab="drill" aria-selected="true">Today</button>
+    <button role="tab" data-tab="drill" aria-selected="true">Drill</button>
     <button role="tab" data-tab="spar" aria-selected="false">Spar</button>
     <button role="tab" data-tab="face" aria-selected="false">Face it</button>
     <button role="tab" data-tab="explore" aria-selected="false">Repertoire</button>
@@ -143,7 +143,7 @@ const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.get
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const INT = [0, 1, 2, 4, 7, 14, 30, 60];
 const MAXBOX = INT.length - 1;
-const NEW_PER_DAY = 4;
+const MASTER_N = 10, ACTIVE = 2;
 
 /* ---------- repertoire parsing and book ---------- */
 const ALL = [];
@@ -209,13 +209,17 @@ async function flush() {
     let d = snap && (typeof snap.data === 'function' ? snap.data() : (snap.data !== undefined ? snap.data : snap));
     if (snap && snap.exists === false) d = null;
     if (d && d.v === 1 && (d.upd || 0) > (S.upd || 0)) {
-      S = Object.assign(fresh(), d); S.set = Object.assign(fresh().set, d.set);
+      S = Object.assign(fresh(), d); S.set = Object.assign(fresh().set, d.set); normalize();
       try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
-      header(); if (tab === 'progress' || (tab === 'drill' && !D.line)) show(tab);
+      header(); if (tab === 'progress' || tab === 'drill') { D.line = null; show(tab); }
     } else if (S.upd) flush();
   } catch (e) {}
 })();
-const lineState = id => S.lines[id] || (S.lines[id] = { box: 0, due: null, reps: 0, lapses: 0 });
+function normalize() {
+  for (const s of Object.values(S.lines)) if (s.st === undefined) { s.m = (s.box || 0) >= 4; s.st = s.m ? MASTER_N : Math.max(0, (s.box || 0) - 1); s.reps = s.reps || 0; s.lapses = s.lapses || 0; }
+}
+normalize();
+const lineState = id => S.lines[id] || (S.lines[id] = { st: 0, m: false, reps: 0, lapses: 0 });
 const dayRec = () => S.days[today()] || (S.days[today()] = { n: 0, ok: 0, bad: 0, nw: 0, spar: 0 });
 
 /* ---------- Stockfish ---------- */
@@ -347,13 +351,7 @@ function flashBoard() { const b = $('#board'); b.classList.remove('flash'); void
 function setBoard(game, orient, myColor, onMove) { B.game = game; B.orient = orient; B.myColor = myColor; B.onMove = onMove; B.sel = null; B.last = null; B.arrows = []; B.mark = null; B.enabled = false; render(); }
 
 /* ---------- header ---------- */
-function streak() {
-  let d = today(), n = 0;
-  if (!(S.days[d] && S.days[d].n)) d = addDays(d, -1);
-  while (S.days[d] && S.days[d].n) { n++; d = addDays(d, -1); }
-  return n;
-}
-function header() { $('#streak').textContent = streak(); $('#todayN').textContent = (S.days[today()] || {}).n || 0; }
+function header() { $('#mastN').textContent = ALL.filter(l => S.lines[l.id] && S.lines[l.id].m).length; $('#totN').textContent = ALL.length; }
 
 /* ---------- tabs ---------- */
 let tab = 'drill';
@@ -363,50 +361,44 @@ function show(t) {
   ({ drill: drillView, spar: () => gView(GS.spar), face: () => gView(GS.face), explore: exploreView, progress: progressView })[t]();
 }
 
-/* =================== TODAY'S DRILL =================== */
-const D = { filter: 'both', queue: [], done: 0, goal: 0, line: null, ply: 0, miss: 0, learn: false, extra: false, game: null, msg: null, built: null };
-function buildQueue() {
-  const t = today(), rec = dayRec();
-  const ok = l => D.filter === 'both' || l.side === D.filter;
-  const due = ALL.filter(l => ok(l) && S.lines[l.id] && S.lines[l.id].due && S.lines[l.id].due <= t).map(l => ({ id: l.id, learn: false }));
-  const fresh = [];
-  let room = Math.max(0, NEW_PER_DAY - rec.nw);
-  for (const side of ['white', 'black']) {
-    if (!(D.filter === 'both' || D.filter === side)) continue;
-    const n = unseenRR(l => l.side === side).slice(0, D.filter === 'both' ? Math.ceil(room / 2) : room);
-    n.forEach(l => fresh.push({ id: l.id, learn: true }));
+/* =================== DRILL (mastery-based) =================== */
+const D = { filter: 'both', line: null, ply: 0, miss: 0, learn: false, game: null, msg: null, finished: false, nextId: null, lastId: null };
+const ok = l => D.filter === 'both' || l.side === D.filter;
+function pickNext() {
+  if (D.nextId) { const id = D.nextId; D.nextId = null; return { id, learn: !S.lines[id] }; }
+  const sides = D.filter === 'both' ? ['white', 'black'] : [D.filter];
+  const fresh = [], cand = [];
+  for (const side of sides) {
+    const act = ALL.filter(l => l.side === side && S.lines[l.id] && !S.lines[l.id].m);
+    act.forEach(l => cand.push(l));
+    if (act.length < ACTIVE) { const nu = unseenRR(l => l.side === side)[0]; if (nu) fresh.push(nu); }
   }
-  const q = [];
-  while (due.length || fresh.length) { if (due.length) q.push(due.shift()); if (due.length) q.push(due.shift()); if (fresh.length) q.push(fresh.shift()); }
-  D.queue = q; D.goal = q.length; D.done = 0; D.extra = q.length === 0; D.built = t + D.filter;
-}
-function pickExtra(forceNew) {
-  const ok = l => D.filter === 'both' || l.side === D.filter;
-  const unseen = unseenRR(ok);
-  if (forceNew && unseen.length) return { id: unseen[0].id, learn: true };
-  const seen = ALL.filter(l => ok(l) && S.lines[l.id]);
-  if (!seen.length) return unseen.length ? { id: unseen[0].id, learn: true } : null;
-  const w = seen.map(l => { const s = S.lines[l.id]; return (MAXBOX + 1 - s.box) * 2 + s.lapses * 3 + 1; });
+  if (fresh.length) { const l = fresh[Math.floor(Math.random() * fresh.length)]; return { id: l.id, learn: true }; }
+  const mast = ALL.filter(l => ok(l) && S.lines[l.id] && S.lines[l.id].m);
+  if (mast.length && (!cand.length || Math.random() < 0.15)) {
+    const pool = mast.length > 1 ? mast.filter(l => l.id !== D.lastId) : mast;
+    return { id: pool[Math.floor(Math.random() * pool.length)].id, learn: false };
+  }
+  if (!cand.length) return null;
+  const pool = cand.length > 1 ? cand.filter(l => l.id !== D.lastId) : cand;
+  const w = pool.map(l => 1 + S.lines[l.id].lapses * 0.5 + (MASTER_N - S.lines[l.id].st) * 0.3);
   let r = Math.random() * w.reduce((a, b) => a + b, 0);
-  for (let i = 0; i < seen.length; i++) { r -= w[i]; if (r <= 0) return { id: seen[i].id, learn: false }; }
-  return { id: seen[0].id, learn: false };
+  for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return { id: pool[i].id, learn: false }; }
+  return { id: pool[0].id, learn: false };
 }
 function drillView() {
-  if (D.built !== today() + D.filter) buildQueue();
   if (!D.line) return nextLine();
   setBoard(D.game, D.line.color, D.line.color, drillMove);
   const h = D.game.history({ verbose: true }); B.last = h[h.length - 1] || null;
   if (D.finished) { render(); drillPanel(true); } else { drillPanel(); drillStep(); }
 }
-function nextLine(forceNew) {
-  let item = D.queue.shift();
-  if (!item) { D.extra = true; item = pickExtra(forceNew); }
+function nextLine() {
+  const item = pickNext();
   if (!item) { D.line = null; drillPanel(); return; }
-  if (item.learn && S.lines[item.id] && !forceNew) item.learn = false;
   D.line = byId[item.id]; D.learn = item.learn; D.ply = 0; D.miss = 0; D.finished = false;
-  D.msg = item.learn ? { c: 'hi', h: 'New line: ' + D.line.name, b: 'Follow the blue arrows and read the notes. You will play it from memory in a moment.' }
-                     : { c: '', h: D.line.name, b: 'Play your ' + D.line.side + ' moves from memory.' };
-  if (item.learn) dayRec().nw++;
+  const s = S.lines[item.id];
+  D.msg = item.learn ? { c: 'hi', h: 'New line: ' + D.line.name, b: 'Follow the blue arrows and read the notes. Then you play it from memory.' }
+    : { c: '', h: D.line.name, b: s && s.m ? 'A mastered line, back for a check. Play it perfectly to keep it.' : 'Play your ' + D.line.side + ' moves from memory.' };
   D.game = new Chess();
   setBoard(D.game, D.line.color, D.line.color, drillMove);
   drillPanel(); drillStep();
@@ -429,12 +421,12 @@ function drillMove(from, to) {
   const m = D.game.move({ from, to, promotion: 'q' }); if (!m) return render();
   const rec = dayRec();
   if (m.san === exp) {
-    B.last = m; B.arrows = []; B.mark = { sq: m.to, k: 'book' }; D.ply++; rec.ok++;
+    B.last = m; B.arrows = []; B.mark = { sq: m.to, k: 'book' }; D.ply++; if (!D.learn) rec.ok++;
     const n = L.notes[D.ply - 1];
     D.msg = { c: 'ok', h: '✓ ' + m.san, b: n || ideaOf(fen0, m.san) };
     render(); drillPanel(); drillStep();
   } else {
-    D.game.undo(); D.miss++; rec.bad++; flashBoard();
+    D.game.undo(); D.miss++; if (!D.learn) rec.bad++; flashBoard();
     const c = new Chess(D.game.fen()).move(exp);
     B.arrows = [{ from: m.from, to: m.to, color: 'var(--bad)' }, { from: c.from, to: c.to, color: 'var(--good)' }];
     const n = L.notes[D.ply];
@@ -443,24 +435,30 @@ function drillMove(from, to) {
   }
 }
 function drillFinish() {
-  const L = D.line, s = lineState(L.id), t = today(), rec = dayRec();
-  if (D.finished) return; D.finished = true;
+  const L = D.line, s = lineState(L.id), rec = dayRec();
+  if (D.finished) return; D.finished = true; D.lastId = L.id;
   B.enabled = false;
   if (D.learn) {
-    s.due = t; s.reps = 0;
-    D.queue.splice(Math.min(2, D.queue.length), 0, { id: L.id, learn: false });
-    D.msg = { c: 'hi', h: 'Line learned', b: 'Next time no arrows. It comes back in a couple of lines.' };
+    D.nextId = L.id;
+    D.msg = { c: 'hi', h: 'Line learned', b: 'Next: play it from memory, no arrows. ' + MASTER_N + ' perfect runs in a row masters it.' };
   } else {
     s.reps++; rec.n++;
-    if (D.miss === 0) { s.box = Math.min(MAXBOX, s.box + 1); s.due = addDays(t, INT[s.box]); D.msg = { c: 'ok', h: 'Perfect line', b: 'Next review in ' + INT[s.box] + (INT[s.box] === 1 ? ' day.' : ' days.') }; }
-    else { s.lapses++; s.box = 1; s.due = addDays(t, 1); D.queue.splice(Math.min(3, D.queue.length), 0, { id: L.id, learn: false }); D.msg = { c: 'wa', h: D.miss + (D.miss === 1 ? ' slip' : ' slips') + ' in this line', b: 'It comes back in a few lines today, and again tomorrow.' }; }
-    if (!D.extra) D.done++;
+    if (D.miss === 0) {
+      s.st = Math.min(MASTER_N, s.st + 1);
+      if (s.m) D.msg = { c: 'ok', h: 'Still perfect', b: 'This mastered line stays mastered.' };
+      else if (s.st >= MASTER_N) { s.m = true; D.msg = { c: 'ok', h: 'Mastered: ' + L.name, b: MASTER_N + ' perfect runs in a row. A new line unlocks.' }; }
+      else D.msg = { c: 'ok', h: 'Perfect run ' + s.st + ' of ' + MASTER_N, b: (MASTER_N - s.st) + ' more in a row to master it.' };
+    } else {
+      const was = s.st; s.lapses++; s.st = 0;
+      if (s.m) { s.m = false; D.msg = { c: 'wa', h: 'Slipped on a mastered line', b: 'It goes back into practice: ' + MASTER_N + ' perfect runs in a row to master it again.' }; }
+      else D.msg = { c: 'wa', h: D.miss + (D.miss === 1 ? ' slip' : ' slips') + ': back to 0 of ' + MASTER_N, b: (was ? 'Your run of ' + was + ' resets. ' : '') + 'It stays in practice until you get ' + MASTER_N + ' perfect in a row.' };
+    }
   }
   save(); header(); drillPanel(true);
 }
+const lvlDots = s => { const st = s ? (s.m ? MASTER_N : s.st) : 0; return `<span class="meter" title="${s ? (s.m ? 'Mastered' : st + ' of ' + MASTER_N + ' perfect in a row') : 'Locked'}">${[...Array(MASTER_N)].map((_, i) => `<i class="${st > i ? 'f' : ''}"></i>`).join('')}</span>`; };
 function drillPanel(finished) {
   const L = D.line;
-  const pct = D.goal ? Math.round(100 * D.done / D.goal) : 100;
   let movesH = '';
   if (L) {
     const shown = D.learn ? L.moves.length : D.ply;
@@ -468,25 +466,27 @@ function drillPanel(finished) {
     if (!D.learn && D.ply < L.moves.length) movesH += '<span class="n">…</span>';
   }
   const m = D.msg || { c: '', h: '', b: '' };
+  const sideStat = side => { const ls = ALL.filter(l => l.side === side), mm = ls.filter(l => S.lines[l.id] && S.lines[l.id].m).length; return { mm, n: ls.length }; };
+  const shownSides = D.filter === 'both' ? ['white', 'black'] : [D.filter];
+  const s = L ? S.lines[L.id] : null;
   $('#panel').innerHTML = `
   <div class="card">
     <div class="chips" style="margin-bottom:12px">${['both', 'white', 'black'].map(f => `<button class="chip" data-f="${f}" aria-pressed="${D.filter === f}">${f === 'both' ? 'Both sides' : f === 'white' ? 'White: London' : 'Black: Caro/Slav'}</button>`).join('')}</div>
-    <h2>${D.extra ? 'Bonus practice' : 'Today: ' + D.done + ' of ' + D.goal + ' lines'}</h2>
-    <div class="prog" style="margin:8px 0 4px"><i style="width:${D.extra ? 100 : pct}%"></i></div>
-    <div class="small mute">${D.extra ? 'Today\'s set is done. Keep going as long as you like: weakest lines come up most.' : 'Due reviews first, plus up to ' + NEW_PER_DAY + ' new lines a day.'}</div>
+    ${shownSides.map(side => { const st = sideStat(side); return `<div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px"><b>${side === 'white' ? 'White' : 'Black'}</b><span class="small">${st.mm} of ${st.n} mastered</span></div><div class="prog" style="margin:4px 0"><i style="width:${Math.round(100 * st.mm / st.n)}%"></i></div>`; }).join('')}
+    <div class="small mute" style="margin-top:6px">A line is mastered after ${MASTER_N} perfect runs in a row; any slip or hint resets the run. A new line unlocks once you have fewer than ${ACTIVE} unmastered lines in practice on that side.</div>
   </div>
   ${L ? `<div class="card">
-    <div class="small mute">${L.side === 'white' ? 'White · Accelerated London' : 'Black · ' + groupOf(L)}</div>
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span class="small mute">${L.side === 'white' ? 'White · Accelerated London' : 'Black · ' + groupOf(L)}</span>${D.learn ? '<span class="small mute">Learning</span>' : lvlDots(s)}</div>
     <div class="coach ${m.c}" aria-live="polite" style="margin:8px 0 12px"><strong>${esc(m.h)}</strong><span>${esc(m.b)}</span></div>
     <div class="mv">${movesH}</div>
-  </div>` : `<div class="card"><h3>Nothing left to drill</h3><p class="mute">Choose another side above.</p></div>`}`;
-  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { D.filter = b.dataset.f; D.line = null; buildQueue(); nextLine(); });
+  </div>` : `<div class="card"><h3>Everything here is mastered</h3><p class="mute">Choose another side above, or keep sharp in Spar and Face it.</p></div>`}`;
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { D.filter = b.dataset.f; D.line = null; nextLine(); });
   const u = $('#under'); u.innerHTML = '';
   const add = (t, f, cls) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = f; u.appendChild(b); return b; };
-  if (finished || !L) { add(D.queue.length || !D.extra ? 'Next line' : 'Another line', () => nextLine(), 'pri'); add('Learn a new line', () => nextLine(true)); }
+  if (finished || !L) add('Next line', () => nextLine(), 'pri');
   else {
-    add('Hint', () => { if (!B.enabled) return; D.miss++; dayRec().bad++; const c = new Chess(D.game.fen()).move(L.moves[D.ply]); B.arrows = [{ from: c.from, to: c.to, color: 'var(--hint)' }]; D.msg = { c: 'hi', h: 'Hint: ' + L.moves[D.ply], b: L.notes[D.ply] || '' }; render(); drillPanel(); }, 'ghosty');
-    add('Skip line', () => nextLine(), 'ghosty');
+    add('Hint', () => { if (!B.enabled) return; D.miss++; if (!D.learn) dayRec().bad++; const c = new Chess(D.game.fen()).move(L.moves[D.ply]); B.arrows = [{ from: c.from, to: c.to, color: 'var(--hint)' }]; D.msg = { c: 'hi', h: 'Hint: ' + L.moves[D.ply], b: (L.notes[D.ply] || '') + (D.learn ? '' : ' (A hint counts as a slip.)') }; render(); drillPanel(); }, 'ghosty');
+    add('Skip line', () => { D.lastId = L.id; nextLine(); }, 'ghosty');
   }
 }
 
@@ -664,7 +664,7 @@ async function gTurn(G) {
   let san = null, res = null, fromBook = false;
   if (G.kind === 'face' && node) { san = Object.keys(node)[0]; fromBook = true; }
   else if (G.kind === 'spar' && node && Math.random() > S.set.surprise) {
-    const opts = Object.entries(node), w = opts.map(([, e]) => e.lines.reduce((a, id) => a + 1 + (MAXBOX - ((S.lines[id] || {}).box || 0)), 0));
+    const opts = Object.entries(node), w = opts.map(([, e]) => e.lines.reduce((a, id) => { const s = S.lines[id]; return a + 1 + (s && s.m ? 0 : 3); }, 0));
     let r = Math.random() * w.reduce((a, b) => a + b, 0); san = opts[0][0];
     for (let i = 0; i < opts.length; i++) { r -= w[i]; if (r <= 0) { san = opts[i][0]; break; } }
     fromBook = true;
@@ -859,7 +859,7 @@ function exploreView() {
     <div class="mv" style="margin:6px 0 10px">${L.moves.map((s, i) => (i % 2 === 0 ? `<span class="n">${i / 2 + 1}.</span>` : '') + `<button data-p="${i + 1}" class="${X.ply === i + 1 ? 'cur' : ''}">${esc(s)}</button>`).join('')}</div>
     <div class="coach ${note ? 'ok' : ''}"><strong>${X.ply ? 'After ' + esc(L.moves[X.ply - 1]) : 'Start'}</strong><span>${esc(note || (X.ply < L.moves.length ? 'Green arrow: your move. Blue arrow: opponent\'s.' : 'End of the prepared line. Stockfish takes over in Spar.'))}</span></div>
   </div>
-  <div class="card"><h3>All ${rep.lines.length} lines</h3><div class="lines">${(() => { let g0 = ''; return rep.lines.map(l => { const L2 = byId[l.id], g = groupOf(L2), s = S.lines[l.id], bx = s ? s.box : 0; const head = X.side === 'black' && g !== g0 ? `<div class="grp">${esc(g)}</div>` : ''; g0 = g; return head + `<button class="ln ${l.id === X.id ? 'on' : ''}" data-l="${l.id}"><span class="nm">${esc(l.name)}</span><span class="meter">${[1, 2, 3, 4, 5].map(i => `<i class="${bx >= i ? 'f' : ''}"></i>`).join('')}</span></button>`; }).join(''); })()}</div></div>`;
+  <div class="card"><h3>All ${rep.lines.length} lines</h3><div class="lines">${(() => { let g0 = ''; return rep.lines.map(l => { const L2 = byId[l.id], g = groupOf(L2), s = S.lines[l.id]; const head = X.side === 'black' && g !== g0 ? `<div class="grp">${esc(g)}</div>` : ''; g0 = g; return head + `<button class="ln ${l.id === X.id ? 'on' : ''}" data-l="${l.id}"><span class="nm">${esc(l.name)}</span>${lvlDots(s)}</button>`; }).join(''); })()}</div></div>`;
   document.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { X.side = b.dataset.x; X.id = null; exploreView(); });
   document.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { X.id = b.dataset.l; X.ply = 0; exploreView(); });
   document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { X.ply = +b.dataset.p; exploreView(); });
@@ -868,7 +868,7 @@ function exploreView() {
     const b = document.createElement('button'); b.className = 'btn' + (i === 2 ? ' pri' : ''); b.textContent = t; b.onclick = () => { X.ply = f(X.ply); exploreView(); }; u.appendChild(b);
   });
   const d = document.createElement('button'); d.className = 'btn ghosty'; d.textContent = 'Drill this line now';
-  d.onclick = () => { D.queue.unshift({ id: L.id, learn: !S.lines[L.id] }); D.line = null; show('drill'); if (D.line && D.line.id !== L.id) nextLine(); };
+  d.onclick = () => { D.nextId = L.id; D.line = null; show('drill'); };
   u.appendChild(d);
 }
 document.addEventListener('keydown', e => {
@@ -882,34 +882,29 @@ document.addEventListener('keydown', e => {
 let confirmReset = false;
 function progressView() {
   setBoard(new Chess(), 'w', null, null);
-  const t = today(), ls = ALL.map(l => S.lines[l.id]);
-  const mastered = ls.filter(s => s && s.box >= 4).length, learning = ls.filter(s => s && s.box < 4).length, unseen = ls.filter(s => !s).length;
-  const due = ls.filter(s => s && s.due && s.due <= t).length;
-  const days = [...Array(14)].map((_, i) => addDays(t, i - 13));
-  const vals = days.map(d => (S.days[d] || {}).n || 0), mx = Math.max(5, ...vals);
-  const tot = Object.values(S.days).reduce((a, d) => ({ ok: a.ok + (d.ok || 0), bad: a.bad + (d.bad || 0) }), { ok: 0, bad: 0 });
+  const ls = ALL.map(l => S.lines[l.id]);
+  const mastered = ls.filter(s => s && s.m).length, practice = ls.filter(s => s && !s.m).length, locked = ls.filter(s => !s).length;
+  const tot = Object.values(S.days).reduce((a, d) => ({ ok: a.ok + (d.ok || 0), bad: a.bad + (d.bad || 0), n: a.n + (d.n || 0) }), { ok: 0, bad: 0, n: 0 });
   const acc = tot.ok + tot.bad ? Math.round(100 * tot.ok / (tot.ok + tot.bad)) : null;
-  const row = l => { const s = S.lines[l.id]; return `<tr><td>${esc(l.name)}</td><td>${l.side === 'white' ? 'White' : 'Black · ' + esc(groupOf(l).replace(/^vs [^ ]+ · /, ''))}</td><td><span class="meter">${[1, 2, 3, 4, 5].map(i => `<i class="${s && s.box >= i ? 'f' : ''}"></i>`).join('')}</span></td><td style="white-space:nowrap">${s ? (s.due <= t ? 'Today' : esc(s.due)) : 'New'}</td></tr>`; };
+  const status = s => !s ? 'Locked' : s.m ? 'Mastered' : s.st + ' of ' + MASTER_N + ' in a row';
+  const row = l => { const s = S.lines[l.id]; return `<tr><td>${esc(l.name)}</td><td>${l.side === 'white' ? 'White' : 'Black · ' + esc(groupOf(l).replace(/^vs .+? · /, ''))}</td><td>${lvlDots(s)}</td><td style="white-space:nowrap">${status(s)}</td></tr>`; };
+  const bar = side => { const L = ALL.filter(l => l.side === side), mm = L.filter(l => S.lines[l.id] && S.lines[l.id].m).length; return `<div style="display:flex;justify-content:space-between;margin-top:8px"><b>${side === 'white' ? 'White · Accelerated London' : 'Black · Caro-Kann & Slav'}</b><span class="small">${mm} of ${L.length}</span></div><div class="prog" style="margin-top:4px"><i style="width:${Math.round(100 * mm / L.length)}%"></i></div>`; };
   $('#panel').innerHTML = `
   <div class="card"><div class="stats">
-    <div class="stat"><b>${streak()}</b><span>day streak</span></div>
-    <div class="stat"><b>${mastered}</b><span>lines mastered of ${ALL.length}</span></div>
-    <div class="stat"><b>${learning}</b><span>learning</span></div>
+    <div class="stat"><b>${mastered}</b><span>mastered of ${ALL.length}</span></div>
+    <div class="stat"><b>${practice}</b><span>in practice</span></div>
+    <div class="stat"><b>${locked}</b><span>still locked</span></div>
     <div class="stat"><b>${acc == null ? '–' : acc + '%'}</b><span>move accuracy</span></div>
-  </div></div>
-  <div class="card"><h3>Lines drilled, last 14 days</h3>
-    <div class="bars">${vals.map((v, i) => `<div class="${v ? '' : 'z'}" style="height:${Math.max(2, 100 * v / mx)}%" title="${days[i]}: ${v}"></div>`).join('')}</div>
-    <div class="bx"><span>${days[0].slice(5)}</span><span>today: ${vals[13]}</span></div>
-    <p class="small mute" style="margin:10px 0 0">${due} due now · ${unseen} not started. A line is mastered after 4 perfect reviews in a row, spaced out over about two weeks.</p>
-  </div>
+  </div>${bar('white')}${bar('black')}
+  <p class="small mute" style="margin:12px 0 0">${tot.n} lines played in all. A line is mastered after ${MASTER_N} perfect runs in a row; a slip or a hint resets the run. Mastered lines come back now and then, and a slip sends them back into practice.</p></div>
   <div class="card"><h3>Every line</h3><div class="scroll"><table style="width:100%;border-collapse:collapse;font-size:14px" class="stack">
-    <thead><tr><th align="left">Line</th><th align="left">Side</th><th align="left">Mastery</th><th align="left">Next</th></tr></thead><tbody>${ALL.map(row).join('')}</tbody></table></div>
+    <thead><tr><th align="left">Line</th><th align="left">Side</th><th align="left">Run</th><th align="left">Status</th></tr></thead><tbody>${ALL.map(row).join('')}</tbody></table></div>
     <div class="confirm">${confirmReset ? '<span>Erase all progress?</span><button class="btn" id="rsYes" style="border-color:var(--bad);color:var(--bad)">Yes, erase</button><button class="btn" id="rsNo">Cancel</button>' : '<button class="btn ghosty" id="rs">Reset progress</button>'}</div>
   </div>`;
   const rs = $('#rs'); if (rs) rs.onclick = () => { confirmReset = true; progressView(); };
-  const y = $('#rsYes'); if (y) y.onclick = () => { const set = S.set; S = fresh(); S.set = set; confirmReset = false; D.built = null; D.line = null; save(); header(); progressView(); };
+  const y = $('#rsYes'); if (y) y.onclick = () => { const set = S.set; S = fresh(); S.set = set; confirmReset = false; D.line = null; save(); header(); progressView(); };
   const n = $('#rsNo'); if (n) n.onclick = () => { confirmReset = false; progressView(); };
-  $('#under').innerHTML = '<span class="small mute">Come back daily: reviews are spaced 1, 2, 4, 7, 14, 30 and 60 days apart.</span>';
+  $('#under').innerHTML = '<span class="small mute">Practise whenever you like: there are no due dates, only perfect runs.</span>';
 }
 
 header(); show('drill');
