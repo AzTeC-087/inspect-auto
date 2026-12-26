@@ -83,6 +83,14 @@ ul.plans{margin:8px 0 0;padding-left:20px}ul.plans li{margin:4px 0}
 .bx{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:4px}
 .evalbar{font:700 15px Archivo;white-space:nowrap}
 .hide{display:none!important}
+.brow{display:flex;gap:8px;align-items:stretch}.brow .board{flex:none;width:calc(100% - 34px)}.brow .evb.hide+.board{width:100%}
+.evb{position:relative;width:26px;flex:none;border-radius:5px;overflow:hidden;background:#403d39;border:2px solid #403d39}
+.evb i{position:absolute;left:0;right:0;bottom:0;height:var(--w,50%);background:#f4f4f0;transition:height .45s ease}
+.evb.flip i{bottom:auto;top:0}
+.evb::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid rgba(214,138,18,.7)}
+.evb span{position:absolute;left:0;right:0;text-align:center;font:800 10.5px/1 Archivo,sans-serif;letter-spacing:-.03em;z-index:1}
+@media (prefers-reduced-motion:reduce){.evb i{transition:none}}
+@media(max-width:600px){.evb{width:20px}.evb span{font-size:9px}.brow{gap:5px}.brow .board{width:calc(100% - 25px)}}
 .mk{position:absolute;top:-9%;right:-9%;width:42%;height:42%;border-radius:50%;display:grid;place-items:center;color:#fff;font:800 clamp(9px,1.7vw,15px)/1 Archivo,sans-serif;z-index:6;box-shadow:0 2px 4px rgba(0,0,0,.35);border:2px solid #fff;pointer-events:none;letter-spacing:-.04em}
 .grp{font:700 14px Archivo,sans-serif;color:var(--mute);margin:10px 0 2px}.grp:first-child{margin-top:0}
 .bdg{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 4px;border-radius:99px;color:#fff;font:800 11px/1 Archivo,sans-serif;margin-left:4px;vertical-align:1px}
@@ -115,7 +123,8 @@ input[type=range]{width:100%;accent-color:var(--good);min-height:32px}.tog{displ
 
 <main class="stage">
   <div class="bw">
-    <div class="board" id="board"><div class="sqs" id="sqs"></div><svg class="arrows" id="arrows" viewBox="0 0 8 8"></svg></div>
+    <div class="brow"><div class="evb hide" id="evb" aria-label="Evaluation bar"><i></i><span></span></div>
+    <div class="board" id="board"><div class="sqs" id="sqs"></div><svg class="arrows" id="arrows" viewBox="0 0 8 8"></svg></div></div>
     <div class="under" id="under"></div>
   </div>
   <div class="panel" id="panel"></div>
@@ -350,7 +359,7 @@ function header() { $('#streak').textContent = streak(); $('#todayN').textConten
 let tab = 'drill';
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
 function show(t) {
-  tab = t; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
+  $('#evb').classList.toggle('hide', !GS[t]); tab = t; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
   ({ drill: drillView, spar: () => gView(GS.spar), face: () => gView(GS.face), explore: exploreView, progress: progressView })[t]();
 }
 
@@ -569,7 +578,7 @@ async function judge(G, fen, m) {
   }[k];
   G.prevWp = wM;
   const pov = m.color === 'w' ? 1 : -1;
-  return { k, why, bestSan, bestUci: best.uci, line, idea: ideaOf(fen, m.san, mine.pv, G.lastTo), evalW: fmtEval(mine.cp * pov, mine.mate != null ? mine.mate * pov : null, 1) };
+  return { k, ev: toW(mine, m.color), why, bestSan, bestUci: best.uci, line, idea: ideaOf(fen, m.san, mine.pv, G.lastTo), evalW: fmtEval(mine.cp * pov, mine.mate != null ? mine.mate * pov : null, 1) };
 }
 
 const mkG = kind => ({ kind, side: 'white', game: null, hist: [], view: null, sel: null, inBook: true, busy: false, pause: null, pre: null, token: 0, msg: null, prevWp: null, lastTo: null, evalW: '' });
@@ -593,7 +602,27 @@ function gBoard(G) {
     B.enabled = !G.busy && !G.pause && G.game.turn() === uc && !G.game.game_over();
   }
   B.mark = gMark(G);
-  render();
+  render(); paintEval(G.view != null ? G.hist[G.view].ev : G.ev);
+}
+function paintEval(ev) {
+  const el = $('#evb'); if (!el) return;
+  const flip = B.orient === 'b'; el.classList.toggle('flip', flip);
+  const sp = el.querySelector('span');
+  if (!ev) { el.style.setProperty('--w', '50%'); sp.textContent = ''; return; }
+  const w = ev.mate != null ? (ev.mate > 0 ? 100 : 0) : Math.max(4, Math.min(96, Math.round(100 * wp(ev.cp))));
+  el.style.setProperty('--w', w + '%');
+  const whiteAhead = ev.mate != null ? ev.mate > 0 : ev.cp >= 0;
+  sp.textContent = ev.mate != null ? 'M' + Math.abs(ev.mate) : (Math.abs(ev.cp) / 100).toFixed(1);
+  const atBottom = whiteAhead !== flip;
+  sp.style.top = atBottom ? 'auto' : '5px'; sp.style.bottom = atBottom ? '5px' : 'auto';
+  sp.style.color = whiteAhead ? '#403d39' : '#f4f4f0';
+  el.title = 'Stockfish evaluation: ' + (ev.mate != null ? (whiteAhead ? 'White' : 'Black') + ' mates in ' + Math.abs(ev.mate) : (whiteAhead ? '+' : '−') + sp.textContent + (whiteAhead ? ' White' : ' Black'));
+}
+const toW = (line, color) => line ? { cp: line.cp * (color === 'w' ? 1 : -1), mate: line.mate != null ? line.mate * (color === 'w' ? 1 : -1) : null } : null;
+function setEval(G, ev, idx) {
+  if (!ev) return; if (idx == null || idx === G.hist.length - 1) G.ev = ev;
+  if (idx != null && G.hist[idx]) G.hist[idx].ev = ev;
+  if (tab === G.kind && (G.view == null || G.view === idx)) paintEval(G.view != null ? G.hist[G.view].ev : G.ev);
 }
 function gMark(G) {
   const i = G.view != null ? G.view : G.sel, h = G.hist[i];
@@ -603,7 +632,7 @@ function gMark(G) {
   return p && p.color === h.color ? { sq: to, k: h.k } : null;
 }
 function gNew(G, side) {
-  G.token++; Object.assign(G, { side, game: new Chess(), hist: [], view: null, sel: null, inBook: true, busy: false, pause: null, pre: null, prevWp: null, lastTo: null, evalW: '' });
+  G.token++; Object.assign(G, { side, game: new Chess(), hist: [], view: null, sel: null, inBook: true, busy: false, pause: null, pre: null, prevWp: null, lastTo: null, evalW: '', ev: null });
   const uc = userColor(G);
   G.msg = G.kind === 'spar'
     ? { c: '', h: 'New game: you play your ' + repName(side), b: 'Your opponent mixes your book lines with surprise moves picked by Stockfish. Stay in book, then find good moves yourself.' }
@@ -621,7 +650,12 @@ async function gTurn(G) {
   }
   if (g.turn() === uc) {
     B.enabled = G.view == null; render();
-    if (Eng.ready && !(G.kind === 'spar' && BOOK[G.side][key(g.fen())])) { const fen = g.fen(); G.pre = { fen, p: analyse(fen, { ms: S.set.think + 300, multipv: 3 }) }; }
+    if (Eng.ready) {
+      const fen = g.fen(), idx = G.hist.length - 1, strict = G.kind === 'spar' && BOOK[G.side][key(fen)];
+      const p = analyse(fen, strict ? { ms: 400, multipv: 1 } : { ms: S.set.think + 300, multipv: 3 });
+      if (!strict) G.pre = { fen, p };
+      p.then(r => { if (tok === G.token && r && r[0]) setEval(G, toW(r[0], uc), idx); });
+    }
     gPanel(G); return;
   }
   if (!Eng.ready) { G.msg = { c: 'hi', h: 'Waiting for Stockfish…', b: 'The engine is still loading.' }; gPanel(G); return; }
@@ -652,6 +686,7 @@ async function gTurn(G) {
   const note = node && node[m.san] ? node[m.san].note : '';
   G.hist.push({ san: m.san, color: m.color, by: 'opp', to: m.to, fen, after: g.fen(), k: fromBook ? 'book' : null, why: fromBook ? 'A move from your repertoire file.' : '', idea: note || ideaOf(fen, m.san, res && res[0] ? res[0].pv : null, G.lastTo) });
   G.lastTo = m.to;
+  if (res && res[0]) setEval(G, toW(res[0], m.color), G.hist.length - 1); else G.hist[G.hist.length - 1].ev = G.ev;
   if (G.inBook && !BOOK[G.side][key(g.fen())]) {
     G.inBook = false;
     G.msg = { c: 'hi', h: (node ? 'Out of book after ' : 'Book complete. Next: ') + m.san, b: G.kind === 'face' ? 'Stockfish is now thinking for itself at level ' + S.set.skill + '. Every move you make is rated.' : (!node || node[m.san] ? 'Your prepared line is complete. Stockfish now rates every move you make.' : m.san + ' is a surprise. Think about the plans: Stockfish rates your answer.') };
@@ -681,7 +716,7 @@ async function gUserMove(G, from, to) {
   const J = await judge(G, fen, m); if (tok !== G.token) return;
   G.busy = false;
   if (!J) { push({ k: null, why: '', idea: ideaOf(fen, m.san, null, G.lastTo) }); gPanel(G); return gTurn(G); }
-  push(J); G.evalW = J.evalW;
+  push(J); G.evalW = J.evalW; setEval(G, J.ev, G.hist.length - 1);
   (['best', 'great', 'brilliant', 'excellent', 'good'].includes(J.k) ? dayRec().ok++ : dayRec().bad++);
   if (J.bestUci && !['best', 'great', 'brilliant'].includes(J.k)) B.arrows = [{ from: J.bestUci.slice(0, 2), to: J.bestUci.slice(2, 4), color: 'var(--good)' }];
   G.msg = { c: ['inacc'].includes(J.k) ? 'wa' : ['mistake', 'miss', 'blunder'].includes(J.k) ? 'no' : 'ok', h: m.san + ' · ' + CLS[J.k].t, b: '' };
@@ -696,7 +731,7 @@ function gTakeBack(G) {
   const uc = userColor(G); G.token++; G.pause = null; G.view = null;
   while (G.hist.length) { const h = G.hist.pop(); G.game.undo(); if (h.by === 'me') break; }
   while (G.hist.length && G.game.turn() !== uc) { G.hist.pop(); G.game.undo(); }
-  G.sel = G.hist.length ? G.hist.length - 1 : null; G.prevWp = null; G.lastTo = null; B.arrows = [];
+  G.sel = G.hist.length ? G.hist.length - 1 : null; G.ev = G.hist.length ? G.hist[G.hist.length - 1].ev || null : null; G.prevWp = null; G.lastTo = null; B.arrows = [];
   G.inBook = !!BOOK[G.side][key(G.game.fen())] || G.hist.every(h => h.k === 'book');
   G.msg = { c: 'hi', h: 'Your move again', b: 'Try to find something better.' };
   gBoard(G); gPanel(G); gTurn(G);
