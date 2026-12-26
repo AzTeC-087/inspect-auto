@@ -113,6 +113,7 @@ input[type=range]{width:100%;accent-color:var(--good);min-height:32px}.tog{displ
     <div class="pill"><span>Mastered <b id="mastN">0</b> of <b id="totN">0</b> lines</span><span id="eng">Stockfish loading…</span></div>
   </div>
   <nav role="tablist">
+    <button role="tab" data-tab="learn" aria-selected="false">Learn</button>
     <button role="tab" data-tab="drill" aria-selected="true">Drill</button>
     <button role="tab" data-tab="spar" aria-selected="false">Spar</button>
     <button role="tab" data-tab="face" aria-selected="false">Face it</button>
@@ -211,7 +212,7 @@ async function flush() {
     if (d && d.v === 1 && (d.upd || 0) > (S.upd || 0)) {
       S = Object.assign(fresh(), d); S.set = Object.assign(fresh().set, d.set); normalize();
       try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
-      header(); if (tab === 'progress' || tab === 'drill') { D.line = null; show(tab); }
+      header(); if (tab === 'progress' || tab === 'drill' || tab === 'learn') { D.line = null; LN.line = null; show(tab); }
     } else if (S.upd) flush();
   } catch (e) {}
 })();
@@ -358,136 +359,160 @@ let tab = 'drill';
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
 function show(t) {
   $('#evb').classList.toggle('hide', !GS[t]); tab = t; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
-  ({ drill: drillView, spar: () => gView(GS.spar), face: () => gView(GS.face), explore: exploreView, progress: progressView })[t]();
+  ({ learn: learnView, drill: drillView, spar: () => gView(GS.spar), face: () => gView(GS.face), explore: exploreView, progress: progressView })[t]();
 }
 
-/* =================== DRILL (mastery-based) =================== */
-const D = { filter: 'both', line: null, ply: 0, miss: 0, learn: false, game: null, msg: null, finished: false, nextId: null, lastId: null };
+/* =================== LEARN (guided) and DRILL (blindfold) =================== */
 const ok = l => D.filter === 'both' || l.side === D.filter;
+const unlocked = l => !!S.lines[l.id];
+function canLearnNext(side) { return ALL.filter(l => l.side === side && unlocked(l) && !S.lines[l.id].m).length < ACTIVE; }
+function nextToLearn(side) { return canLearnNext(side) ? unseenRR(l => l.side === side)[0] || null : null; }
+const sideLabel = l => l.side === 'white' ? 'White · Accelerated London' : 'Black · ' + groupOf(l);
+const movesHTML = (L, upto) => { let h = ''; for (let i = 0; i < upto; i++) h += (i % 2 === 0 ? `<span class="n">${i / 2 + 1}.</span>` : '') + `<span class="${i === upto - 1 ? 'cur' : ''}">${esc(L.moves[i])}</span>`; return h; };
+const lvlDots = s => { const st = s ? (s.m ? MASTER_N : s.st) : 0; return `<span class="meter" title="${s ? (s.m ? 'Mastered' : st + ' of ' + MASTER_N + ' perfect in a row') : 'Locked'}">${[...Array(MASTER_N)].map((_, i) => `<i class="${st > i ? 'f' : ''}"></i>`).join('')}</span>`; };
+
+/* ---------- shared line player ---------- */
+function playStep(P, onDone) {
+  const L = P.line; if (!L || P.tabName !== tab) return;
+  if (P.ply >= L.moves.length) return onDone();
+  if (P.game.turn() !== L.color) {
+    B.enabled = false;
+    setTimeout(() => {
+      if (P.line !== L || tab !== P.tabName || P.game.turn() === L.color || P.ply >= L.moves.length) return;
+      const m = P.game.move(L.moves[P.ply]); B.last = m; P.ply++; B.arrows = []; B.mark = null; render(); P.panel(); playStep(P, onDone);
+    }, P.ply === 0 ? 450 : 380);
+    return;
+  }
+  B.enabled = true;
+  if (P.guide) { const m = new Chess(P.game.fen()).move(L.moves[P.ply]); B.arrows = [{ from: m.from, to: m.to, color: 'var(--hint)' }]; }
+  render();
+}
+function playMove(P, from, to, onDone) {
+  const L = P.line, exp = L.moves[P.ply], fen0 = P.game.fen();
+  const m = P.game.move({ from, to, promotion: 'q' }); if (!m) return render();
+  if (m.san === exp) {
+    B.last = m; B.arrows = []; B.mark = { sq: m.to, k: 'book' }; P.ply++;
+    P.msg = { c: 'ok', h: '✓ ' + m.san, b: P.guide ? (L.notes[P.ply - 1] || ideaOf(fen0, m.san)) : '' };
+    P.onRight && P.onRight();
+    render(); P.panel(); playStep(P, onDone);
+  } else {
+    P.game.undo(); P.miss++; flashBoard();
+    const c = new Chess(P.game.fen()).move(exp);
+    B.arrows = [{ from: m.from, to: m.to, color: 'var(--bad)' }, { from: c.from, to: c.to, color: 'var(--good)' }];
+    P.msg = { c: 'no', h: m.san + ' is not your move here', b: 'The move is ' + exp + '. ' + (L.notes[P.ply] ? L.notes[P.ply] + ' ' : '') + 'Play it on the board.' };
+    P.onWrong && P.onWrong();
+    render(); P.panel(); save();
+  }
+}
+
+/* ---------- LEARN ---------- */
+const LN = { tabName: 'learn', line: null, ply: 0, miss: 0, game: null, msg: null, done: false, guide: true, panel: () => learnPanel() };
+function learnView() {
+  if (!LN.line) return learnPanel();
+  setBoard(LN.game, LN.line.color, LN.line.color, (f, t) => playMove(LN, f, t, learnDone));
+  const h = LN.game.history({ verbose: true }); B.last = h[h.length - 1] || null;
+  learnPanel(); if (!LN.done) playStep(LN, learnDone); else render();
+}
+function learnStart(id) {
+  const L = byId[id]; Object.assign(LN, { line: L, ply: 0, miss: 0, done: false, game: new Chess(), msg: { c: 'hi', h: (unlocked(L) ? 'Review: ' : 'New line: ') + L.name, b: 'Follow the blue arrows and read each note.' } });
+  setBoard(LN.game, L.color, L.color, (f, t) => playMove(LN, f, t, learnDone));
+  learnPanel(); playStep(LN, learnDone);
+}
+function learnDone() {
+  if (LN.done) return; LN.done = true; B.enabled = false;
+  const L = LN.line, fresh = !unlocked(L); lineState(L.id);
+  LN.msg = { c: 'ok', h: fresh ? 'Unlocked for Drill: ' + L.name : 'Reviewed: ' + L.name, b: fresh ? 'It now comes up in the Drill tab, blindfold. ' + MASTER_N + ' perfect runs in a row masters it.' : 'Back to the Drill tab when you are ready.' };
+  save(); header(); render(); learnPanel();
+}
+function learnPanel() {
+  if (tab !== 'learn') return;
+  const L = LN.line, m = LN.msg || { c: '', h: '', b: '' };
+  const nexts = ['white', 'black'].map(side => ({ side, l: nextToLearn(side), open: ALL.filter(l => l.side === side && unlocked(l) && !S.lines[l.id].m).length }));
+  const learned = ALL.filter(unlocked);
+  if (!L) setBoard(new Chess(), 'w', null, null);
+  $('#panel').innerHTML = `
+  ${L ? `<div class="card">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="small mute">${esc(sideLabel(L))}</span><span class="small mute">Learn mode: arrows on</span></div>
+    <h2 style="margin-top:6px">${esc(L.name)}</h2>
+    <div class="coach ${m.c}" aria-live="polite" style="margin:10px 0 12px"><strong>${esc(m.h)}</strong><span>${esc(m.b)}</span></div>
+    <div class="mv">${movesHTML(L, LN.done ? L.moves.length : LN.ply)}</div>
+  </div>` : ''}
+  <div class="card"><h3>Next to learn</h3>
+    ${nexts.map(n => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
+      <span><b>${n.side === 'white' ? 'White' : 'Black'}:</b> ${n.l ? esc(n.l.name) : (ALL.some(l => l.side === n.side && !unlocked(l)) ? `<span class="mute">locked until you master ${n.open - ACTIVE + 1 > 1 ? n.open - ACTIVE + 1 + ' more lines' : 'one more line'} in Drill</span>` : '<span class="mute">all learned</span>')}</span>
+      ${n.l ? `<button class="btn pri" data-learn="${n.l.id}">Learn it</button>` : ''}</div>`).join('')}
+    <p class="small mute" style="margin:10px 0 0">You can have up to ${ACTIVE} unmastered lines per side. Master one in Drill (${MASTER_N} perfect runs in a row) to unlock the next.</p>
+  </div>
+  ${learned.length ? `<div class="card"><h3>Review a learned line</h3><div class="lines">${learned.map(l => `<button class="ln ${L && l.id === L.id ? 'on' : ''}" data-learn="${l.id}"><span class="nm">${esc(l.name)}<br><span class="small mute">${l.side === 'white' ? 'White' : 'Black'}</span></span>${lvlDots(S.lines[l.id])}</button>`).join('')}</div></div>` : ''}`;
+  document.querySelectorAll('[data-learn]').forEach(b => b.onclick = () => learnStart(b.dataset.learn));
+  const u = $('#under'); u.innerHTML = '';
+  const add = (t, f, cls) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = f; u.appendChild(b); };
+  if (L && LN.done) { add('Go to Drill', () => show('drill'), 'pri'); add('Walk through it again', () => learnStart(L.id)); }
+  else if (L) add('Restart line', () => learnStart(L.id), 'ghosty');
+  else u.innerHTML = '<span class="small mute">Pick a line to learn on the right.</span>';
+}
+
+/* ---------- DRILL (blindfold) ---------- */
+const D = { tabName: 'drill', filter: 'both', line: null, ply: 0, miss: 0, game: null, msg: null, finished: false, lastId: null, guide: false, panel: () => drillPanel(), onRight: () => dayRec().ok++, onWrong: () => dayRec().bad++ };
 function pickNext() {
-  if (D.nextId) { const id = D.nextId; D.nextId = null; return { id, learn: !S.lines[id] }; }
-  const sides = D.filter === 'both' ? ['white', 'black'] : [D.filter];
-  const fresh = [], cand = [];
-  for (const side of sides) {
-    const act = ALL.filter(l => l.side === side && S.lines[l.id] && !S.lines[l.id].m);
-    act.forEach(l => cand.push(l));
-    if (act.length < ACTIVE) { const nu = unseenRR(l => l.side === side)[0]; if (nu) fresh.push(nu); }
-  }
-  if (fresh.length) { const l = fresh[Math.floor(Math.random() * fresh.length)]; return { id: l.id, learn: true }; }
-  const mast = ALL.filter(l => ok(l) && S.lines[l.id] && S.lines[l.id].m);
-  if (mast.length && (!cand.length || Math.random() < 0.15)) {
-    const pool = mast.length > 1 ? mast.filter(l => l.id !== D.lastId) : mast;
-    return { id: pool[Math.floor(Math.random() * pool.length)].id, learn: false };
-  }
-  if (!cand.length) return null;
-  const pool = cand.length > 1 ? cand.filter(l => l.id !== D.lastId) : cand;
-  const w = pool.map(l => 1 + S.lines[l.id].lapses * 0.5 + (MASTER_N - S.lines[l.id].st) * 0.3);
+  const pool0 = ALL.filter(l => ok(l) && unlocked(l)); if (!pool0.length) return null;
+  const pool = pool0.length > 1 ? pool0.filter(l => l.id !== D.lastId) : pool0;
+  const w = pool.map(l => { const s = S.lines[l.id]; return s.m ? 0.4 : 3 + s.lapses * 0.3; });
   let r = Math.random() * w.reduce((a, b) => a + b, 0);
-  for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return { id: pool[i].id, learn: false }; }
-  return { id: pool[0].id, learn: false };
+  for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return pool[i]; }
+  return pool[0];
 }
 function drillView() {
   if (!D.line) return nextLine();
-  setBoard(D.game, D.line.color, D.line.color, drillMove);
+  setBoard(D.game, D.line.color, D.line.color, (f, t) => playMove(D, f, t, drillFinish));
   const h = D.game.history({ verbose: true }); B.last = h[h.length - 1] || null;
-  if (D.finished) { render(); drillPanel(true); } else { drillPanel(); drillStep(); }
+  drillPanel(); if (!D.finished) playStep(D, drillFinish); else render();
 }
 function nextLine() {
-  const item = pickNext();
-  if (!item) { D.line = null; drillPanel(); return; }
-  D.line = byId[item.id]; D.learn = item.learn; D.ply = 0; D.miss = 0; D.finished = false;
-  const s = S.lines[item.id];
-  D.msg = item.learn ? { c: 'hi', h: 'New line: ' + D.line.name, b: 'Follow the blue arrows and read the notes. Then you play it from memory.' }
-    : { c: '', h: D.line.name, b: s && s.m ? 'A mastered line, back for a check. Play it perfectly to keep it.' : 'Play your ' + D.line.side + ' moves from memory.' };
-  D.game = new Chess();
-  setBoard(D.game, D.line.color, D.line.color, drillMove);
-  drillPanel(); drillStep();
-}
-async function drillStep() {
-  const L = D.line; if (!L) return;
-  if (D.ply >= L.moves.length) return drillFinish();
-  if (D.game.turn() !== L.color) {
-    B.enabled = false; await sleep(D.ply === 0 ? 450 : 380); if (D.line !== L || tab !== 'drill' || D.game.turn() === L.color) return;
-    const m = D.game.move(L.moves[D.ply]); B.last = m; D.ply++; B.arrows = []; B.mark = null; render(); drillPanel();
-    return drillStep();
-  }
-  B.enabled = true;
-  if (D.learn) { const m = new Chess(D.game.fen()).move(L.moves[D.ply]); B.arrows = [{ from: m.from, to: m.to, color: 'var(--hint)' }]; }
-  render();
-}
-function drillMove(from, to) {
-  const L = D.line, exp = L.moves[D.ply];
-  const fen0 = D.game.fen();
-  const m = D.game.move({ from, to, promotion: 'q' }); if (!m) return render();
-  const rec = dayRec();
-  if (m.san === exp) {
-    B.last = m; B.arrows = []; B.mark = { sq: m.to, k: 'book' }; D.ply++; if (!D.learn) rec.ok++;
-    const n = L.notes[D.ply - 1];
-    D.msg = { c: 'ok', h: '✓ ' + m.san, b: n || ideaOf(fen0, m.san) };
-    render(); drillPanel(); drillStep();
-  } else {
-    D.game.undo(); D.miss++; if (!D.learn) rec.bad++; flashBoard();
-    const c = new Chess(D.game.fen()).move(exp);
-    B.arrows = [{ from: m.from, to: m.to, color: 'var(--bad)' }, { from: c.from, to: c.to, color: 'var(--good)' }];
-    const n = L.notes[D.ply];
-    D.msg = { c: 'no', h: m.san + ' is not your move here', b: 'Your repertoire plays ' + exp + '. ' + (n ? n + ' ' : '') + 'Play it on the board.' };
-    render(); drillPanel(); save();
-  }
+  const L = pickNext();
+  if (!L) { D.line = null; setBoard(new Chess(), 'w', null, null); drillPanel(); return; }
+  Object.assign(D, { line: L, ply: 0, miss: 0, finished: false, game: new Chess(), msg: { c: '', h: 'Blindfold line', b: 'No arrows, no list. Answer whatever your opponent plays with your repertoire move.' } });
+  setBoard(D.game, L.color, L.color, (f, t) => playMove(D, f, t, drillFinish));
+  drillPanel(); playStep(D, drillFinish);
 }
 function drillFinish() {
   const L = D.line, s = lineState(L.id), rec = dayRec();
-  if (D.finished) return; D.finished = true; D.lastId = L.id;
-  B.enabled = false;
-  if (D.learn) {
-    D.nextId = L.id;
-    D.msg = { c: 'hi', h: 'Line learned', b: 'Next: play it from memory, no arrows. ' + MASTER_N + ' perfect runs in a row masters it.' };
+  if (D.finished) return; D.finished = true; D.lastId = L.id; B.enabled = false;
+  s.reps++; rec.n++;
+  if (D.miss === 0) {
+    s.st = Math.min(MASTER_N, s.st + 1);
+    if (s.m) D.msg = { c: 'ok', h: 'Still perfect', b: 'This mastered line stays mastered.' };
+    else if (s.st >= MASTER_N) { s.m = true; D.msg = { c: 'ok', h: 'Mastered!', b: MASTER_N + ' perfect runs in a row. A new line is waiting in the Learn tab.' }; }
+    else D.msg = { c: 'ok', h: 'Perfect run ' + s.st + ' of ' + MASTER_N, b: (MASTER_N - s.st) + ' more in a row to master it.' };
   } else {
-    s.reps++; rec.n++;
-    if (D.miss === 0) {
-      s.st = Math.min(MASTER_N, s.st + 1);
-      if (s.m) D.msg = { c: 'ok', h: 'Still perfect', b: 'This mastered line stays mastered.' };
-      else if (s.st >= MASTER_N) { s.m = true; D.msg = { c: 'ok', h: 'Mastered: ' + L.name, b: MASTER_N + ' perfect runs in a row. A new line unlocks.' }; }
-      else D.msg = { c: 'ok', h: 'Perfect run ' + s.st + ' of ' + MASTER_N, b: (MASTER_N - s.st) + ' more in a row to master it.' };
-    } else {
-      const was = s.st; s.lapses++; s.st = 0;
-      if (s.m) { s.m = false; D.msg = { c: 'wa', h: 'Slipped on a mastered line', b: 'It goes back into practice: ' + MASTER_N + ' perfect runs in a row to master it again.' }; }
-      else D.msg = { c: 'wa', h: D.miss + (D.miss === 1 ? ' slip' : ' slips') + ': back to 0 of ' + MASTER_N, b: (was ? 'Your run of ' + was + ' resets. ' : '') + 'It stays in practice until you get ' + MASTER_N + ' perfect in a row.' };
-    }
+    const was = s.st; s.lapses++; s.st = 0;
+    if (s.m) { s.m = false; D.msg = { c: 'wa', h: 'Slipped on a mastered line', b: 'Back into practice: ' + MASTER_N + ' perfect runs in a row to master it again.' }; }
+    else D.msg = { c: 'wa', h: D.miss + (D.miss === 1 ? ' slip' : ' slips') + ': run reset to 0 of ' + MASTER_N, b: was ? 'Your run of ' + was + ' is gone. Keep going.' : 'Keep going.' };
   }
-  save(); header(); drillPanel(true);
+  save(); header(); render(); drillPanel();
 }
-const lvlDots = s => { const st = s ? (s.m ? MASTER_N : s.st) : 0; return `<span class="meter" title="${s ? (s.m ? 'Mastered' : st + ' of ' + MASTER_N + ' perfect in a row') : 'Locked'}">${[...Array(MASTER_N)].map((_, i) => `<i class="${st > i ? 'f' : ''}"></i>`).join('')}</span>`; };
-function drillPanel(finished) {
-  const L = D.line;
-  let movesH = '';
-  if (L) {
-    const shown = D.learn ? L.moves.length : D.ply;
-    for (let i = 0; i < shown; i++) movesH += (i % 2 === 0 ? `<span class="n">${i / 2 + 1}.</span>` : '') + `<span class="${i === D.ply - 1 ? 'cur' : ''}">${esc(L.moves[i])}</span>`;
-    if (!D.learn && D.ply < L.moves.length) movesH += '<span class="n">…</span>';
-  }
-  const m = D.msg || { c: '', h: '', b: '' };
-  const sideStat = side => { const ls = ALL.filter(l => l.side === side), mm = ls.filter(l => S.lines[l.id] && S.lines[l.id].m).length; return { mm, n: ls.length }; };
+function drillPanel() {
+  if (tab !== 'drill') return;
+  const L = D.line, m = D.msg || { c: '', h: '', b: '' }, s = L ? S.lines[L.id] : null;
   const shownSides = D.filter === 'both' ? ['white', 'black'] : [D.filter];
-  const s = L ? S.lines[L.id] : null;
+  const stat = side => { const ls = ALL.filter(l => l.side === side); return { mm: ls.filter(l => S.lines[l.id] && S.lines[l.id].m).length, un: ls.filter(unlocked).length, n: ls.length }; };
   $('#panel').innerHTML = `
   <div class="card">
     <div class="chips" style="margin-bottom:12px">${['both', 'white', 'black'].map(f => `<button class="chip" data-f="${f}" aria-pressed="${D.filter === f}">${f === 'both' ? 'Both sides' : f === 'white' ? 'White: London' : 'Black: Caro/Slav'}</button>`).join('')}</div>
-    ${shownSides.map(side => { const st = sideStat(side); return `<div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px"><b>${side === 'white' ? 'White' : 'Black'}</b><span class="small">${st.mm} of ${st.n} mastered</span></div><div class="prog" style="margin:4px 0"><i style="width:${Math.round(100 * st.mm / st.n)}%"></i></div>`; }).join('')}
-    <div class="small mute" style="margin-top:6px">A line is mastered after ${MASTER_N} perfect runs in a row; any slip or hint resets the run. A new line unlocks once you have fewer than ${ACTIVE} unmastered lines in practice on that side.</div>
+    ${shownSides.map(side => { const t = stat(side); return `<div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px"><b>${side === 'white' ? 'White' : 'Black'}</b><span class="small">${t.mm} mastered · ${t.un} learned · ${t.n} total</span></div><div class="prog" style="margin:4px 0"><i style="width:${Math.round(100 * t.mm / t.n)}%"></i></div>`; }).join('')}
   </div>
   ${L ? `<div class="card">
-    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span class="small mute">${L.side === 'white' ? 'White · Accelerated London' : 'Black · ' + groupOf(L)}</span>${D.learn ? '<span class="small mute">Learning</span>' : lvlDots(s)}</div>
-    <div class="coach ${m.c}" aria-live="polite" style="margin:8px 0 12px"><strong>${esc(m.h)}</strong><span>${esc(m.b)}</span></div>
-    <div class="mv">${movesH}</div>
-  </div>` : `<div class="card"><h3>Everything here is mastered</h3><p class="mute">Choose another side above, or keep sharp in Spar and Face it.</p></div>`}`;
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span class="small mute">${D.finished ? esc(sideLabel(L)) : 'You play ' + (L.side === 'white' ? 'White' : 'Black')}</span>${D.finished ? lvlDots(s) : ''}</div>
+    ${D.finished ? `<h2 style="margin-top:6px">${esc(L.name)}</h2>` : ''}
+    <div class="coach ${m.c}" aria-live="polite" style="margin:10px 0 ${D.finished ? '12px' : '0'}"><strong>${esc(m.h)}</strong><span>${esc(m.b)}</span></div>
+    ${D.finished ? `<div class="mv">${movesHTML(L, L.moves.length)}</div>` : ''}
+  </div>` : `<div class="card"><h3>Nothing to drill yet</h3><p class="mute" style="margin:6px 0 0">Learn a line first: it unlocks here.</p></div>`}`;
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { D.filter = b.dataset.f; D.line = null; nextLine(); });
   const u = $('#under'); u.innerHTML = '';
-  const add = (t, f, cls) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = f; u.appendChild(b); return b; };
-  if (finished || !L) add('Next line', () => nextLine(), 'pri');
-  else {
-    add('Hint', () => { if (!B.enabled) return; D.miss++; if (!D.learn) dayRec().bad++; const c = new Chess(D.game.fen()).move(L.moves[D.ply]); B.arrows = [{ from: c.from, to: c.to, color: 'var(--hint)' }]; D.msg = { c: 'hi', h: 'Hint: ' + L.moves[D.ply], b: (L.notes[D.ply] || '') + (D.learn ? '' : ' (A hint counts as a slip.)') }; render(); drillPanel(); }, 'ghosty');
-    add('Skip line', () => { D.lastId = L.id; nextLine(); }, 'ghosty');
-  }
+  const add = (t, f, cls) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = f; u.appendChild(b); };
+  if (!L) add('Go to Learn', () => show('learn'), 'pri');
+  else if (D.finished) add('Next line', () => nextLine(), 'pri');
+  else add('Skip this line', () => { if (D.miss && s) { s.st = 0; s.lapses++; save(); } D.lastId = L.id; nextLine(); }, 'ghosty');
 }
 
 /* =================== GAMES: Spar and Face it =================== */
@@ -867,8 +892,9 @@ function exploreView() {
   [['⏮ Start', () => 0], ['◀ Back', p => Math.max(0, p - 1)], ['Next ▶', p => Math.min(L.moves.length, p + 1)], ['End ⏭', () => L.moves.length]].forEach(([t, f], i) => {
     const b = document.createElement('button'); b.className = 'btn' + (i === 2 ? ' pri' : ''); b.textContent = t; b.onclick = () => { X.ply = f(X.ply); exploreView(); }; u.appendChild(b);
   });
-  const d = document.createElement('button'); d.className = 'btn ghosty'; d.textContent = 'Drill this line now';
-  d.onclick = () => { D.nextId = L.id; D.line = null; show('drill'); };
+  const canL = unlocked(L) || nextToLearn(L.side) === L;
+  const d = document.createElement('button'); d.className = 'btn ghosty'; d.textContent = canL ? (unlocked(L) ? 'Review in Learn' : 'Learn this line') : 'Locked: master lines in Drill first'; d.disabled = !canL;
+  d.onclick = () => { show('learn'); learnStart(L.id); };
   u.appendChild(d);
 }
 document.addEventListener('keydown', e => {
@@ -907,7 +933,7 @@ function progressView() {
   $('#under').innerHTML = '<span class="small mute">Practise whenever you like: there are no due dates, only perfect runs.</span>';
 }
 
-header(); show('drill');
+header(); show(ALL.some(unlocked) ? 'drill' : 'learn');
 }
 </script>
 <style>th,td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
