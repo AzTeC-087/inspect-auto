@@ -186,19 +186,43 @@ const fresh = () => ({ v: 1, upd: 0, lines: {}, days: {}, set: { surprise: 0.3, 
 let S = fresh();
 try { const t = JSON.parse(localStorage.getItem(LS)); if (t && t.v === 1) { S = Object.assign(fresh(), t); S.set = Object.assign(fresh().set, t.set); } } catch (e) {}
 let dbRef = null, writing = false, pending = false, saveT = null;
-function save() {
-  S.upd = Date.now();
-  try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
-  clearTimeout(saveT); saveT = setTimeout(flush, 900);
+const snapData = snap => { if (!snap || snap.exists === false) return null; const d = typeof snap.data === 'function' ? snap.data() : (snap.data !== undefined ? snap.data : snap); return d && d.v === 1 ? d : null; };
+const persistLocal = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
+function save() { S.upd = Date.now(); persistLocal(); clearTimeout(saveT); saveT = setTimeout(flush, 700); }
+/* merge another copy of the progress (other tab, other device, the cloud) into S; never loses a learned line */
+function mergeIn(r) {
+  if (!r || r.v !== 1) return false;
+  let ch = false; const ra = r.resetAt || 0, la = S.resetAt || 0;
+  if (ra > la) { S.resetAt = ra; S.days = {}; for (const id in S.lines) if ((S.lines[id].t || 0) < ra) delete S.lines[id]; ch = true; }
+  for (const [id, x] of Object.entries(r.lines || {})) {
+    const xt = x && (x.t || r.upd || 1);
+    if (!x || x.box !== undefined || xt < (S.resetAt || 0)) continue;
+    const y = S.lines[id], yt = y ? (y.t || 1) : -1;
+    if (!y || xt > yt || (xt === yt && (x.reps || 0) > (y.reps || 0))) { S.lines[id] = Object.assign({}, x); ch = true; }
+  }
+  if (ra >= (S.resetAt || 0)) for (const [d, x] of Object.entries(r.days || {})) { const y = S.days[d] || (S.days[d] = {}); for (const k in x) if ((x[k] || 0) > (y[k] || 0)) { y[k] = x[k]; ch = true; } }
+  if ((r.upd || 0) > (S.upd || 0) && r.set) S.set = Object.assign(fresh().set, r.set);
+  normalize(); return ch;
+}
+function refreshUI() {
+  header();
+  if (tab === 'progress') progressView();
+  else if (tab === 'learn' && (!LN.line || LN.done)) learnPanel();
+  else if (tab === 'drill') { if (!ALL.some(unlocked)) { D.line = null; show('learn'); } else if (!D.line || !unlocked(D.line)) nextLine(); else if (D.finished) drillPanel(); else drillPanel(); }
 }
 async function flush() {
   if (!dbRef) return;
   if (writing) { pending = true; return; }
   writing = true;
-  try { await dbRef.set(JSON.parse(JSON.stringify(S))); } catch (e) {}
+  try {
+    const r = snapData(await dbRef.get());
+    if (r && mergeIn(r)) { persistLocal(); refreshUI(); }
+    await dbRef.set(JSON.parse(JSON.stringify(S)));
+  } catch (e) {}
   writing = false;
   if (pending) { pending = false; flush(); }
 }
+window.addEventListener('storage', e => { if (e.key !== LS || !e.newValue) return; try { if (mergeIn(JSON.parse(e.newValue))) refreshUI(); } catch (x) {} });
 (async () => {
   try {
     if (!window.claude || !window.claude.use) return;
@@ -207,20 +231,18 @@ async function flush() {
     const id = await user.id(); if (!id) return;
     dbRef = db.collection('data/users/' + id).doc('drill');
     const snap = await Promise.race([dbRef.get(), sleep(10000).then(() => null)]);
-    let d = snap && (typeof snap.data === 'function' ? snap.data() : (snap.data !== undefined ? snap.data : snap));
-    if (snap && snap.exists === false) d = null;
-    if (d && d.v === 1 && (d.upd || 0) > (S.upd || 0)) {
-      S = Object.assign(fresh(), d); S.set = Object.assign(fresh().set, d.set); normalize();
-      try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
-      header(); if (tab === 'progress' || tab === 'drill' || tab === 'learn') { D.line = null; LN.line = null; show(tab); }
-    } else if (S.upd) flush();
+    const r = snapData(snap);
+    if (r && mergeIn(r)) { persistLocal(); refreshUI(); }
+    flush();
+    try { if (typeof dbRef.onSnapshot === 'function') dbRef.onSnapshot(s => { const x = snapData(s); if (!x) return; if (mergeIn(x)) { persistLocal(); refreshUI(); } if (Object.keys(S.lines).some(id => !(x.lines || {})[id])) { clearTimeout(saveT); saveT = setTimeout(flush, 700); } }); } catch (e) {}
   } catch (e) {}
 })();
 function normalize() {
-  for (const s of Object.values(S.lines)) if (s.st === undefined) { s.m = (s.box || 0) >= 4; s.st = s.m ? MASTER_N : Math.max(0, (s.box || 0) - 1); s.reps = s.reps || 0; s.lapses = s.lapses || 0; }
+  if (Object.values(S.lines).some(s => s.box !== undefined)) { S.lines = {}; S.days = {}; }
+  for (const s of Object.values(S.lines)) { if (s.st === undefined) s.st = 0; if (s.m === undefined) s.m = false; s.reps = s.reps || 0; s.lapses = s.lapses || 0; if (!s.t) s.t = S.upd || 1; }
 }
 normalize();
-const lineState = id => S.lines[id] || (S.lines[id] = { st: 0, m: false, reps: 0, lapses: 0 });
+const lineState = id => S.lines[id] || (S.lines[id] = { st: 0, m: false, reps: 0, lapses: 0, t: Date.now() });
 const dayRec = () => S.days[today()] || (S.days[today()] = { n: 0, ok: 0, bad: 0, nw: 0, spar: 0 });
 
 /* ---------- Stockfish ---------- */
@@ -478,7 +500,7 @@ function nextLine() {
 function drillFinish() {
   const L = D.line, s = lineState(L.id), rec = dayRec();
   if (D.finished) return; D.finished = true; D.lastId = L.id; B.enabled = false;
-  s.reps++; rec.n++;
+  s.reps++; rec.n++; s.t = Date.now();
   if (D.miss === 0) {
     s.st = Math.min(MASTER_N, s.st + 1);
     if (s.m) D.msg = { c: 'ok', h: 'Still perfect', b: 'This mastered line stays mastered.' };
@@ -512,7 +534,7 @@ function drillPanel() {
   const add = (t, f, cls) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = f; u.appendChild(b); };
   if (!L) add('Go to Learn', () => show('learn'), 'pri');
   else if (D.finished) add('Next line', () => nextLine(), 'pri');
-  else add('Skip this line', () => { if (D.miss && s) { s.st = 0; s.lapses++; save(); } D.lastId = L.id; nextLine(); }, 'ghosty');
+  else add('Skip this line', () => { if (D.miss && s) { s.st = 0; s.lapses++; s.t = Date.now(); save(); } D.lastId = L.id; nextLine(); }, 'ghosty');
 }
 
 /* =================== GAMES: Spar and Face it =================== */
@@ -928,7 +950,7 @@ function progressView() {
     <div class="confirm">${confirmReset ? '<span>Erase all progress?</span><button class="btn" id="rsYes" style="border-color:var(--bad);color:var(--bad)">Yes, erase</button><button class="btn" id="rsNo">Cancel</button>' : '<button class="btn ghosty" id="rs">Reset progress</button>'}</div>
   </div>`;
   const rs = $('#rs'); if (rs) rs.onclick = () => { confirmReset = true; progressView(); };
-  const y = $('#rsYes'); if (y) y.onclick = () => { const set = S.set; S = fresh(); S.set = set; confirmReset = false; D.line = null; save(); header(); progressView(); };
+  const y = $('#rsYes'); if (y) y.onclick = () => { const set = S.set; S = fresh(); S.set = set; S.resetAt = Date.now(); confirmReset = false; D.line = null; LN.line = null; save(); header(); progressView(); };
   const n = $('#rsNo'); if (n) n.onclick = () => { confirmReset = false; progressView(); };
   $('#under').innerHTML = '<span class="small mute">Practise whenever you like: there are no due dates, only perfect runs.</span>';
 }
