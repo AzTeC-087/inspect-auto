@@ -61,6 +61,12 @@ nav button:focus-visible,.btn:focus-visible,.chip:focus-visible,.ln:focus-visibl
 .coach.ok{border-color:var(--good)}.coach.no{border-color:var(--bad)}.coach.wa{border-color:var(--warn)}.coach.hi{border-color:var(--hint)}
 .coach strong{font-family:Archivo;font-size:18px;display:block}
 .mv{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:15px}
+.why{max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.why div{padding:8px 10px;border-radius:8px;background:var(--bg);font-size:14px;line-height:1.45}
+.why div.me{border-left:4px solid var(--good)}.why div.op{border-left:4px solid var(--line)}
+.why div.last{outline:2px solid var(--ink)}
+.why b{display:block;font-size:13px;margin-bottom:2px}
+.plan{background:var(--bg);border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.5}
 .mv span{padding:1px 5px;border-radius:5px;white-space:nowrap}.mv .n{color:var(--mute);padding-right:0}
 .mv .cur{background:var(--ink);color:var(--bg)}
 .mv .best,.mv .bk{color:var(--good)}.mv .inacc{color:var(--warn)}.mv .mist,.mv .blun{color:var(--bad);font-weight:600}
@@ -134,6 +140,7 @@ input[type=range]{width:100%;accent-color:var(--good);min-height:32px}.tog{displ
 
 <script src="chess.js"></script>
 <script src="repertoire.js"></script>
+<script src="explain.js"></script>
 <script>
 {
 const R = window.REPERTOIRE;
@@ -169,6 +176,10 @@ for (const side of ['white', 'black']) {
   }
 }
 const byId = Object.fromEntries(ALL.map(l => [l.id, l]));
+const EX = window.EXPLAIN || { why: {}, plan: {} }, WHY = { white: {}, black: {} };
+ALL.forEach(L => { const w = EX.why[L.id]; if (w) w[1].forEach((t, j) => { const k = L.moves.slice(0, w[0] + j + 1).join(' '); if (t && !WHY[L.side][k]) WHY[L.side][k] = t; }); });
+const whyOf = (L, i) => WHY[L.side][L.moves.slice(0, i + 1).join(' ')] || L.notes[i] || ideaOf(L.fens[i], L.moves[i]);
+const planOf = L => EX.plan[L.id] || '';
 const GROUP = { e4: 'vs 1.e4 · Caro-Kann' };
 function unseenRR(filterFn) {
   const by = {}; ALL.filter(l => filterFn(l) && !S.lines[l.id]).forEach(l => (by[groupOf(l)] = by[groupOf(l)] || []).push(l));
@@ -414,7 +425,7 @@ function playMove(P, from, to, onDone) {
   const m = P.game.move({ from, to, promotion: 'q' }); if (!m) return render();
   if (m.san === exp) {
     B.last = m; B.arrows = []; B.mark = { sq: m.to, k: 'book' }; P.ply++;
-    P.msg = { c: 'ok', h: '✓ ' + m.san, b: P.guide ? (L.notes[P.ply - 1] || ideaOf(fen0, m.san)) : '' };
+    P.msg = P.guide ? { c: '', h: '', b: '' } : { c: 'ok', h: '✓ ' + m.san, b: '' };
     P.onRight && P.onRight();
     render(); P.panel(); playStep(P, onDone);
   } else {
@@ -436,7 +447,7 @@ function learnView() {
   learnPanel(); if (!LN.done) playStep(LN, learnDone); else render();
 }
 function learnStart(id) {
-  const L = byId[id]; Object.assign(LN, { line: L, ply: 0, miss: 0, done: false, game: new Chess(), msg: { c: 'hi', h: (unlocked(L) ? 'Review: ' : 'New line: ') + L.name, b: 'Follow the blue arrows and read each note.' } });
+  const L = byId[id]; Object.assign(LN, { line: L, ply: 0, miss: 0, done: false, game: new Chess(), coach: {}, msg: { c: 'hi', h: 'Follow the blue arrows', b: 'Play each move, then read why it is played below. Read the plan at the bottom too.' } });
   setBoard(LN.game, L.color, L.color, (f, t) => playMove(LN, f, t, learnDone));
   learnPanel(); playStep(LN, learnDone);
 }
@@ -452,13 +463,22 @@ function learnPanel() {
   const nexts = ['white', 'black'].map(side => ({ side, l: nextToLearn(side), open: ALL.filter(l => l.side === side && unlocked(l) && !S.lines[l.id].m).length }));
   const learned = ALL.filter(unlocked);
   if (!L) setBoard(new Chess(), 'w', null, null);
+  const upto = LN.done ? L.moves.length : (L ? LN.ply : 0);
+  let log = '';
+  for (let i = 0; i < upto; i++) {
+    const mine = (i % 2 === 0) === (L.color === 'w'), no = Math.floor(i / 2) + 1 + (i % 2 ? '…' : '.');
+    log += `<div class="${mine ? 'me' : 'op'}${i === upto - 1 ? ' last' : ''}"><b>${no} ${esc(L.moves[i])} · ${mine ? 'your move' : (L.color === 'w' ? 'Black' : 'White') + "'s idea"}</b>${esc(whyOf(L, i))}${LN.coach && LN.coach[i] ? `<br><span class="mute">Coach: ${esc(LN.coach[i])}</span>` : ''}</div>`;
+  }
   $('#panel').innerHTML = `
   ${L ? `<div class="card">
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="small mute">${esc(sideLabel(L))}</span><span class="small mute">Learn mode: arrows on</span></div>
     <h2 style="margin-top:6px">${esc(L.name)}</h2>
-    <div class="coach ${m.c}" aria-live="polite" style="margin:10px 0 12px"><strong>${esc(m.h)}</strong><span>${esc(m.b)}</span></div>
-    <div class="mv">${movesHTML(L, LN.done ? L.moves.length : LN.ply)}</div>
-  </div>` : ''}
+    ${m.h ? `<div class="coach ${m.c}" aria-live="polite" style="margin:10px 0 12px"><strong>${esc(m.h)}</strong><span>${esc(m.b)}</span></div>` : ''}
+    <h3 style="margin:12px 0 4px">Why each move</h3>
+    ${log ? `<div class="why" id="whyLog">${log}</div>` : '<p class="small mute" style="margin:0">Each move and the idea behind it will appear here.</p>'}
+    ${upto ? `<div style="margin-top:8px"><button class="btn ghosty" id="askWhy">Ask the coach to explain ${esc(L.moves[upto - 1])} more simply</button></div>` : ''}
+  </div>
+  <div class="card"><h3>${LN.done ? 'The long-term plan from here' : 'Where this line is heading'}</h3><div class="plan">${esc(planOf(L))}</div></div>` : ''}
   <div class="card"><h3>Next to learn</h3>
     ${nexts.map(n => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
       <span><b>${n.side === 'white' ? 'White' : 'Black'}:</b> ${n.l ? esc(n.l.name) : (ALL.some(l => l.side === n.side && !unlocked(l)) ? `<span class="mute">locked until you master ${n.open - ACTIVE + 1 > 1 ? n.open - ACTIVE + 1 + ' more lines' : 'one more line'} in Drill</span>` : '<span class="mute">all learned</span>')}</span>
@@ -467,6 +487,8 @@ function learnPanel() {
   </div>
   ${learned.length ? `<div class="card"><h3>Review a learned line</h3><div class="lines">${learned.map(l => `<button class="ln ${L && l.id === L.id ? 'on' : ''}" data-learn="${l.id}"><span class="nm">${esc(l.name)}<br><span class="small mute">${l.side === 'white' ? 'White' : 'Black'}</span></span>${lvlDots(S.lines[l.id])}</button>`).join('')}</div></div>` : ''}`;
   document.querySelectorAll('[data-learn]').forEach(b => b.onclick = () => learnStart(b.dataset.learn));
+  const wl = $('#whyLog'); if (wl) wl.scrollTop = wl.scrollHeight;
+  const aw = $('#askWhy'); if (aw) aw.onclick = () => askWhy(L, upto - 1);
   const u = $('#under'); u.innerHTML = '';
   const add = (t, f, cls) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = f; u.appendChild(b); };
   if (L && LN.done) { add('Go to Drill', () => show('drill'), 'pri'); add('Walk through it again', () => learnStart(L.id)); }
@@ -527,7 +549,7 @@ function drillPanel() {
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span class="small mute">${D.finished ? esc(sideLabel(L)) : 'You play ' + (L.side === 'white' ? 'White' : 'Black')}</span>${D.finished ? lvlDots(s) : ''}</div>
     ${D.finished ? `<h2 style="margin-top:6px">${esc(L.name)}</h2>` : ''}
     <div class="coach ${m.c}" aria-live="polite" style="margin:10px 0 ${D.finished ? '12px' : '0'}"><strong>${esc(m.h)}</strong><span>${esc(m.b)}</span></div>
-    ${D.finished ? `<div class="mv">${movesHTML(L, L.moves.length)}</div>` : ''}
+    ${D.finished ? `<div class="mv">${movesHTML(L, L.moves.length)}</div><h3 style="margin:14px 0 6px">The plan from here</h3><div class="plan">${esc(planOf(L))}</div>` : ''}
   </div>` : `<div class="card"><h3>Nothing to drill yet</h3><p class="mute" style="margin:6px 0 0">Learn a line first: it unlocks here.</p></div>`}`;
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { D.filter = b.dataset.f; D.line = null; nextLine(); });
   const u = $('#under'); u.innerHTML = '';
@@ -818,6 +840,24 @@ Explain what the move attacks, defends, prepares or what plan it belongs to. If 
     coachPaint(G, i); if (tab === G.kind) gPanel(G);
   }
 }
+async function askWhy(L, i) {
+  LN.coach = LN.coach || {}; if (LN.coach[i] && LN.coach[i] !== 'The coach could not answer just now.') return;
+  LN.coach[i] = 'Thinking…'; learnPanel();
+  try {
+    const s = window.claude && window.claude.use ? await window.claude.use('sample') : null;
+    if (!s) { LN.coach[i] = 'The coach only works inside the Claude app.'; learnPanel(); return; }
+    const moves = L.moves.slice(0, i + 1).map((x, j) => (j % 2 === 0 ? (j / 2 + 1) + '.' : '') + x).join(' ');
+    const mine = (i % 2 === 0) === (L.color === 'w');
+    const prompt = `You are a patient chess coach for a beginner rated about 500. In 2 to 4 short, plain sentences (no markdown, no lists), explain why ${mine ? 'the student plays' : 'the opponent plays'} the last move in this opening line. Use simple words, say what the move attacks, defends or prepares, and how it fits the plan. Only mention moves from the line or simple legal moves.
+Opening: ${L.side === 'white' ? 'the student is White, playing the London System' : 'the student is Black, playing ' + groupOf(L)}. Line: ${L.name}.
+Moves: ${moves}
+Last move: ${L.moves[i]}
+Short note already shown: ${whyOf(L, i)}
+Long-term plan of the line: ${planOf(L)}`;
+    await s(prompt, { modelTier: 'quick', onText: ({ text }) => { LN.coach[i] = text; if (tab === 'learn' && LN.line === L) learnPanel(); } });
+  } catch (e) { LN.coach[i] = e && e.code === 'rate_limited' ? 'The coach needs a short break. Try again in a minute.' : 'The coach could not answer just now.'; }
+  if (tab === 'learn' && LN.line === L) learnPanel();
+}
 function coachPaint(G, i) { const el = document.getElementById('coachTxt'); if (el && tab === G.kind && G.sel === i) el.textContent = G.hist[i].coach.text; }
 function gPanel(G) {
   if (tab !== G.kind) return;
@@ -894,7 +934,7 @@ function exploreView() {
   if (X.ply < L.moves.length) { const t = new Chess(L.fens[X.ply]).move(L.moves[X.ply]); B.arrows = [{ from: t.from, to: t.to, color: t.color === L.color ? 'var(--good)' : 'var(--hint)' }]; }
   render();
   const rep = R[X.side];
-  const note = X.ply > 0 ? (L.notes[X.ply - 1] || ideaOf(L.fens[X.ply - 1], L.moves[X.ply - 1])) : '';
+  const note = X.ply > 0 ? whyOf(L, X.ply - 1) : planOf(L);
   $('#panel').innerHTML = `
   <div class="card">
     <div class="chips" style="margin-bottom:12px"><button class="chip" data-x="white" aria-pressed="${X.side === 'white'}">White: London</button><button class="chip" data-x="black" aria-pressed="${X.side === 'black'}">Black: Caro-Kann &amp; Slav</button></div>
