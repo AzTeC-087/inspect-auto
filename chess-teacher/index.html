@@ -121,6 +121,7 @@ input[type=range]{width:100%;accent-color:var(--good);min-height:32px}.tog{displ
   <nav role="tablist">
     <button role="tab" data-tab="learn" aria-selected="false">Learn</button>
     <button role="tab" data-tab="drill" aria-selected="true">Drill</button>
+    <button role="tab" data-tab="fix" aria-selected="false">My mistakes</button>
     <button role="tab" data-tab="spar" aria-selected="false">Spar</button>
     <button role="tab" data-tab="face" aria-selected="false">Face it</button>
     <button role="tab" data-tab="explore" aria-selected="false">Repertoire</button>
@@ -141,6 +142,7 @@ input[type=range]{width:100%;accent-color:var(--good);min-height:32px}.tog{displ
 <script src="chess.js"></script>
 <script src="repertoire.js"></script>
 <script src="explain.js"></script>
+<script src="mistakes.js"></script>
 <script>
 {
 const R = window.REPERTOIRE;
@@ -211,6 +213,7 @@ function mergeIn(r) {
     const y = S.lines[id], yt = y ? (y.t || 1) : -1;
     if (!y || xt > yt || (xt === yt && (x.reps || 0) > (y.reps || 0))) { S.lines[id] = Object.assign({}, x); ch = true; }
   }
+  for (const [id, x] of Object.entries(r.fix || {})) { const f = S.fix || (S.fix = {}); if (x && (x.t || 0) >= (S.resetAt || 0) && (!f[id] || (x.t || 0) > (f[id].t || 0))) { f[id] = x; ch = true; } }
   if (ra >= (S.resetAt || 0)) for (const [d, x] of Object.entries(r.days || {})) { const y = S.days[d] || (S.days[d] = {}); for (const k in x) if ((x[k] || 0) > (y[k] || 0)) { y[k] = x[k]; ch = true; } }
   if ((r.upd || 0) > (S.upd || 0) && r.set) S.set = Object.assign(fresh().set, r.set);
   normalize(); return ch;
@@ -392,14 +395,17 @@ let tab = 'drill';
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
 function show(t) {
   $('#evb').classList.toggle('hide', !GS[t]); tab = t; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
-  ({ learn: learnView, drill: drillView, spar: () => gView(GS.spar), face: () => gView(GS.face), explore: exploreView, progress: progressView })[t]();
+  ({ learn: learnView, drill: drillView, fix: fixView, spar: () => gView(GS.spar), face: () => gView(GS.face), explore: exploreView, progress: progressView })[t]();
 }
 
 /* =================== LEARN (guided) and DRILL (blindfold) =================== */
 const ok = l => D.filter === 'both' || l.side === D.filter;
 const unlocked = l => !!S.lines[l.id];
 function canLearnNext(side) { return ALL.filter(l => l.side === side && unlocked(l) && !S.lines[l.id].m).length < ACTIVE; }
-function nextToLearn(side) { return canLearnNext(side) ? unseenRR(l => l.side === side)[0] || null : null; }
+function nextToLearn(side) {
+  const fq = ALL.filter(l => l.side === side && l.freq);
+  if (fq.filter(l => unlocked(l) && !S.lines[l.id].m).length < ACTIVE) { const n = fq.find(l => !unlocked(l)); if (n) return n; }
+ return canLearnNext(side) ? unseenRR(l => l.side === side)[0] || null : null; }
 const sideLabel = l => l.side === 'white' ? 'White · Accelerated London' : 'Black · ' + groupOf(l);
 const movesHTML = (L, upto) => { let h = ''; for (let i = 0; i < upto; i++) h += (i % 2 === 0 ? `<span class="n">${i / 2 + 1}.</span>` : '') + `<span class="${i === upto - 1 ? 'cur' : ''}">${esc(L.moves[i])}</span>`; return h; };
 const lvlDots = s => { const st = s ? (s.m ? MASTER_N : s.st) : 0; return `<span class="meter" title="${s ? (s.m ? 'Mastered' : st + ' of ' + MASTER_N + ' perfect in a row') : 'Locked'}">${[...Array(MASTER_N)].map((_, i) => `<i class="${st > i ? 'f' : ''}"></i>`).join('')}</span>`; };
@@ -481,9 +487,9 @@ function learnPanel() {
   <div class="card"><h3>${LN.done ? 'The long-term plan from here' : 'Where this line is heading'}</h3><div class="plan">${esc(planOf(L))}</div></div>` : ''}
   <div class="card"><h3>Next to learn</h3>
     ${nexts.map(n => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
-      <span><b>${n.side === 'white' ? 'White' : 'Black'}:</b> ${n.l ? esc(n.l.name) : (ALL.some(l => l.side === n.side && !unlocked(l)) ? `<span class="mute">locked until you master ${n.open - ACTIVE + 1 > 1 ? n.open - ACTIVE + 1 + ' more lines' : 'one more line'} in Drill</span>` : '<span class="mute">all learned</span>')}</span>
+      <span><b>${n.side === 'white' ? 'White' : 'Black'}:</b> ${n.l ? esc(n.l.name) + (n.l.freq ? ' <span class="small mute">(from your games)</span>' : '') : (ALL.some(l => l.side === n.side && !unlocked(l)) ? `<span class="mute">locked until you master ${n.open - ACTIVE + 1 > 1 ? n.open - ACTIVE + 1 + ' more lines' : 'one more line'} in Drill</span>` : '<span class="mute">all learned</span>')}</span>
       ${n.l ? `<button class="btn pri" data-learn="${n.l.id}">Learn it</button>` : ''}</div>`).join('')}
-    <p class="small mute" style="margin:10px 0 0">You can have up to ${ACTIVE} unmastered lines per side. Master one in Drill (${MASTER_N} perfect runs in a row) to unlock the next.</p>
+    <p class="small mute" style="margin:10px 0 0">Lines from your own games come first. You can have up to ${ACTIVE} of them unmastered per side. Master one in Drill (${MASTER_N} perfect runs in a row) to unlock the next.</p>
   </div>
   ${learned.length ? `<div class="card"><h3>Review a learned line</h3><div class="lines">${learned.map(l => `<button class="ln ${L && l.id === L.id ? 'on' : ''}" data-learn="${l.id}"><span class="nm">${esc(l.name)}<br><span class="small mute">${l.side === 'white' ? 'White' : 'Black'}</span></span>${lvlDots(S.lines[l.id])}</button>`).join('')}</div></div>` : ''}`;
   document.querySelectorAll('[data-learn]').forEach(b => b.onclick = () => learnStart(b.dataset.learn));
@@ -501,7 +507,7 @@ const D = { tabName: 'drill', filter: 'both', line: null, ply: 0, miss: 0, game:
 function pickNext() {
   const pool0 = ALL.filter(l => ok(l) && unlocked(l)); if (!pool0.length) return null;
   const pool = pool0.length > 1 ? pool0.filter(l => l.id !== D.lastId) : pool0;
-  const w = pool.map(l => { const s = S.lines[l.id]; return s.m ? 0.4 : 3 + s.lapses * 0.3; });
+  const w = pool.map(l => { const s = S.lines[l.id]; return (s.m ? 0.4 : 3 + s.lapses * 0.3) * (l.freq ? 3 : 1); });
   let r = Math.random() * w.reduce((a, b) => a + b, 0);
   for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return pool[i]; }
   return pool[0];
@@ -556,7 +562,63 @@ function drillPanel() {
   const add = (t, f, cls) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = f; u.appendChild(b); };
   if (!L) add('Go to Learn', () => show('learn'), 'pri');
   else if (D.finished) add('Next line', () => nextLine(), 'pri');
-  else add('Skip this line', () => { if (D.miss && s) { s.st = 0; s.lapses++; s.t = Date.now(); save(); } D.lastId = L.id; nextLine(); }, 'ghosty');
+  else add('Skip this line', () => { if (D.miss && s) { s.st = 0; s.m = false; s.lapses++; s.t = Date.now(); save(); header(); } D.lastId = L.id; nextLine(); }, 'ghosty');
+}
+
+/* =================== MY MISTAKES (positions from the player's own games) =================== */
+const MIS = (window.MISTAKES || []).map(x => ({ ...x, id: x.f.split(' ').slice(0, 2).join('_') + '_' + x.m }));
+const FX = { p: null, step: 0, slip: 0, msg: null, game: null, lastId: null, right: 0, seen: 0 };
+const fixMap = () => S.fix || (S.fix = {});
+const FIX_N = 2, fixDone = id => ((fixMap()[id] || {}).s || 0) >= FIX_N;
+const plain = s => s.replace(/[+#]/g, '');
+function fixPick() {
+  const open = MIS.filter(x => !fixDone(x.id) && x.id !== FX.lastId), pool = open.length ? open : MIS.filter(x => x.id !== FX.lastId);
+  return pool[Math.floor(Math.random() * Math.min(pool.length, 15))] || MIS[0];
+}
+function fixNext() {
+  const p = fixPick(); if (!p) return;
+  Object.assign(FX, { p, slip: 0, msg: null, lastId: p.id }); fixStep(p.r.length ? 1 : 2);
+}
+function fixStep(n) {
+  const p = FX.p, me = p.f.split(' ')[1], opp = me === 'w' ? 'b' : 'w'; FX.step = n; FX.game = new Chess(p.f);
+  let last = null; if (n === 1) last = FX.game.move(p.m);
+  setBoard(FX.game, me, n === 1 ? opp : me, fixMove); B.last = last; B.enabled = n < 3; render(); fixPanel();
+}
+function fixMove(from, to) {
+  const p = FX.p, want = FX.step === 1 ? p.r : p.g, g = FX.game;
+  const m = g.move({ from, to, promotion: 'q' }); if (!m) return render();
+  const good = want.some(s => plain(s) === plain(m.san)) || g.in_checkmate(); g.undo();
+  if (!good) {
+    FX.slip++; flashBoard();
+    const c = new Chess(g.fen()).move(want[0]);
+    B.arrows = FX.slip > 1 ? [{ from: c.from, to: c.to, color: 'var(--good)' }] : [];
+    FX.msg = { c: 'no', h: m.san + ' is not it', b: FX.slip > 1 ? 'The arrow shows the answer. Play it.' : (FX.step === 1 ? 'Look at every capture and check they have now.' : p.w ? 'There is a forced mate. Where can their king go?' : 'Look at checks first, then captures.') };
+    render(); return fixPanel();
+  }
+  if (FX.step === 1 && p.g.length && p.g.length <= 3) { FX.msg = { c: 'ok', h: 'Yes, ' + m.san + ' punishes it', b: 'Now go back one move and find what to play instead of ' + p.m + '.' }; return fixStep(2); }
+  g.move(m.san); B.last = m; B.arrows = []; B.enabled = false; B.mark = { sq: m.to, k: 'best' };
+  const s = fixMap()[p.id] || (S.fix[p.id] = { s: 0 }); s.s = FX.slip ? 0 : s.s + 1; s.t = Date.now(); FX.seen++; if (!FX.slip) FX.right++;
+  FX.msg = { c: FX.slip ? 'wa' : 'ok', h: FX.slip ? 'Found it, with help' : 'Correct: ' + m.san, b: (FX.step === 1 ? 'In the game you played ' + p.m + '. Better: ' + p.g.slice(0, 3).join(' or ') + '.' : 'In the game you played ' + p.m + ' instead.') + (FX.slip ? ' This one will come back.' : '') };
+  FX.step = 3; save(); render(); fixPanel();
+}
+function fixView() {
+  if (!MIS.length) return;
+  if (!FX.p) return fixNext();
+  if (FX.step < 3) fixStep(FX.step); else fixNext();
+}
+function fixPanel() {
+  if (tab !== 'fix') return;
+  const p = FX.p, me = p.f.split(' ')[1] === 'w' ? 'White' : 'Black', done = MIS.filter(x => fixDone(x.id)).length;
+  const q = FX.step === 1 ? { h: 'You just played ' + p.m + '. What do they do?', b: 'Play your opponent\'s best reply. This is the check to make before every move.' }
+    : FX.step === 2 ? { h: p.w ? 'Find the forced mate' : 'You are ' + me + '. Find the best move', b: p.w ? 'Where can their king go? Then try every check.' : 'Checks, captures, threats, in that order.' } : null;
+  $('#panel').innerHTML = `
+  <div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>My mistakes</b><span class="small">${done} of ${MIS.length} fixed</span></div>
+    <div class="prog" style="margin:6px 0"><i style="width:${Math.round(100 * done / MIS.length)}%"></i></div>
+    <div class="small mute">Real positions from your games. Solve one cleanly ${FIX_N} times to fix it. This visit: ${FX.right} of ${FX.seen} clean.</div></div>
+  <div class="card">${q ? `<h2>${esc(q.h)}</h2><p class="mute" style="margin:6px 0 0">${esc(q.b)}</p>` : ''}
+    ${FX.msg ? `<div class="coach ${FX.msg.c}" aria-live="polite" style="margin-top:12px"><strong>${esc(FX.msg.h)}</strong><span>${esc(FX.msg.b)}</span></div>` : ''}</div>`;
+  const u = $('#under'); u.innerHTML = '';
+  const b = document.createElement('button'); b.className = 'btn ' + (FX.step === 3 ? 'pri' : 'ghosty'); b.textContent = FX.step === 3 ? 'Next position' : 'Skip'; b.onclick = fixNext; u.appendChild(b);
 }
 
 /* =================== GAMES: Spar and Face it =================== */
