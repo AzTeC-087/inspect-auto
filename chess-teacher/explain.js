@@ -2,7 +2,7 @@
 // why[id] = [startPly, [text for ply startPly, startPly+1, ...]]; earlier lines on the same side cover shared moves.
 window.EXPLAIN = {
   why: {
-    w16: [3,["Black blocks their own c-pawn, so your d4 pawn is under less pressure than usual. You'll meet this more than any other reply.","Support d4 and open your light bishop, as always.","Black develops.","Develop the knight. It guards d4 and e5.","Black pins your knight to your queen.","Protect the f3 knight with the other knight, so a trade on f3 doesn't spoil your pawns.","Black opens the f8 bishop.","Ask the bishop to decide: take the knight or retreat.","Black keeps the pin.","Pin the c6 knight to Black's king. Now Ne5 or Bxc6+ can follow."]],
+    w16: [3,["Black blocks their own c-pawn, so your d4 pawn is under less pressure than usual. You'll meet this more than any other reply.","Support d4 and open your light bishop, as always.","Black develops.","Develop the knight. It guards d4 and e5.","Black pins your knight to your queen.","Protect the f3 knight with the other knight, so a trade on f3 doesn't spoil your pawns.","Black opens the f8 bishop.","Ask the bishop to decide: take the knight or retreat.","Black keeps the pin.","Pin the c6 knight to Black's king. Don't play Ne5 yet: your f3 knight still shields your queen from the h5 bishop. Play g4 first, then Ne5."]],
     w24: [9,["Black trades bishop for knight and gives you the two bishops.","Take back with the knight: your pawns stay healthy.","Black opens the f8 bishop.","Your bishop aims at h7.","Black offers to trade your London bishop.","Keep it. If Black takes, hxg3 opens your h-file."]],
     w17: [7,["Black's bishop comes out, but now the c6 knight has less support.","Pin the c6 knight to Black's king.","Black blocks and opens the f8 bishop.","Pile onto the pinned knight. It can't move, so c6 is under real pressure."]],
     w18: [1,["The Englund Gambit. Black gives a pawn and hopes you don't know what to do.","Take it. It's a free centre pawn.","Black attacks the pawn on e5.","Defend it by developing.","Black attacks e5 again. The queen also has a trick: ...Qb4+ hitting b2.","Develop. Don't cling to the pawn: this knight is heading for d5, where it hits the queen.","Black wins the pawn back.","The knight jumps in, hitting the queen on e7 and the c7 pawn. Nxc7+ would fork the king and rook.","Black trades knights with check.","Take back with the g-pawn. Your threat on c7 and the queen is still there."]],
@@ -507,8 +507,8 @@ window.EXPLAIN = {
     ]]
   },
   plan: {
-    w16: "Castle short, then use the pin: Ne5 or Bxc6+ to damage Black's pawns. Check each turn whether the f3 knight is still protected.",
-    w24: "You have the two bishops. Castle, play c3 to hold d4, then aim Bd3 and your queen at h7. Don't sacrifice on h7 while the f6 knight guards it.",
+    w16: "Break your own pin first: g4 pushes the bishop to g6. Then Ne5 attacks the pinned c6 knight a second time. If you trade on c6, Black has doubled pawns, so play c4 to attack them. After g4, castle long or wait: a king on g1 would be open. Never move the f3 knight while the bishop on g4 or h5 can reach your queen.",
+    w24: "You have the two bishops. Castle short, then use the centre: Ne5 for your knight and c4 to attack d5. Trade when it helps you, and aim Bd3 and your queen at h7. Don't sacrifice on h7 while the f6 knight guards it.",
     w17: "Pressure the pinned c6 knight. Castle, then take on c6 when it leaves Black with doubled pawns, and play c4 to hit d5.",
     w18: "Look at c7 and e7 first: your d5 knight is the star. Then develop with Bf4 and Qd4 or Qd2, and castle long.",
     w19: "You've won a rook. Get your queen home safely, develop, trade pieces and win the endgame. Don't get greedy.",
