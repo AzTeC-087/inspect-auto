@@ -142,7 +142,6 @@ input[type=range]{width:100%;accent-color:var(--good);min-height:32px}.tog{displ
 <script src="chess.js"></script>
 <script src="repertoire.js"></script>
 <script src="explain.js"></script>
-<script src="mistakes.js"></script>
 <script src="lessons.js"></script>
 <script>
 {
@@ -572,8 +571,7 @@ const withId = x => ({ ...x, id: x.f.split(' ').slice(0, 2).join('_') + '_' + x.
 const LES = (window.LESSONS || []).map(withId);
 const SECS = {
   open: { n: 'Opening mistakes', d: 'The first 10 moves. Each one ends with a short lesson.', list: LES.filter(x => x.s === 'o') },
-  cap: { n: 'Missed captures', d: 'They left something hanging and you missed it. Find it this time.', list: LES.filter(x => x.s === 'c') },
-  take: { n: 'What can they take?', d: 'See their reply to your mistake, then find a better move.', list: (window.MISTAKES || []).map(withId) }
+  cap: { n: 'Missed captures', d: 'They left something hanging and you missed it. Find it this time.', list: LES.filter(x => x.s === 'c') }
 };
 const FX = { sec: 'open', p: null, step: 0, slip: 0, msg: null, game: null, lastId: null, right: 0, seen: 0, run: 0, playing: '' };
 const fixMap = () => S.fix || (S.fix = {});
@@ -582,7 +580,7 @@ const fixCount = k => SECS[k].list.filter(x => fixDone(x.id)).length;
 const plain = s => s.replace(/[+#]/g, '');
 function fixPick() {
   const all = SECS[FX.sec].list, open = all.filter(x => !fixDone(x.id) && x.id !== FX.lastId), pool = open.length ? open : all.filter(x => x.id !== FX.lastId);
-  return pool[Math.floor(Math.random() * Math.min(pool.length, FX.sec === 'take' ? 15 : 8))] || all[0];
+  return pool[Math.floor(Math.random() * Math.min(pool.length, 8))] || all[0];
 }
 function fixNext() {
   const p = fixPick(); if (!p) return;
