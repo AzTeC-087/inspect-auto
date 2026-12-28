@@ -28,7 +28,7 @@ button{font:inherit;color:inherit}
 .pill span{background:rgba(255,255,255,.1);border-radius:999px;padding:6px 12px;font-size:14px;white-space:nowrap}
 .pill b{font-family:Archivo;font-size:16px}
 nav{display:flex;gap:4px;max-width:1240px;margin:12px auto 0;overflow-x:auto}
-nav button{background:none;border:0;padding:12px 16px;min-height:44px;color:#b9cdbf;font-weight:600;border-radius:10px 10px 0 0;cursor:pointer;white-space:nowrap}
+nav button{flex:none;background:none;border:0;padding:12px 16px;min-height:44px;color:#b9cdbf;font-weight:600;border-radius:10px 10px 0 0;cursor:pointer;white-space:nowrap}
 nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
 nav button:focus-visible,.btn:focus-visible,.chip:focus-visible,.ln:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 .stage{max-width:1240px;margin:0 auto;padding:20px max(4vw,14px) 40px;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:28px;align-items:start}
@@ -143,6 +143,7 @@ input[type=range]{width:100%;accent-color:var(--good);min-height:32px}.tog{displ
 <script src="repertoire.js"></script>
 <script src="explain.js"></script>
 <script src="mistakes.js"></script>
+<script src="lessons.js"></script>
 <script>
 {
 const R = window.REPERTOIRE;
@@ -395,6 +396,7 @@ let tab = 'drill';
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
 function show(t) {
   $('#evb').classList.toggle('hide', !GS[t]); tab = t; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
+  const nv = $('nav'), nb = nv.querySelector('[aria-selected=true]'); if (nb) nv.scrollLeft = nb.offsetLeft - nv.offsetLeft - 40;
   ({ learn: learnView, drill: drillView, fix: fixView, spar: () => gView(GS.spar), face: () => gView(GS.face), explore: exploreView, progress: progressView })[t]();
 }
 
@@ -566,23 +568,37 @@ function drillPanel() {
 }
 
 /* =================== MY MISTAKES (positions from the player's own games) =================== */
-const MIS = (window.MISTAKES || []).map(x => ({ ...x, id: x.f.split(' ').slice(0, 2).join('_') + '_' + x.m }));
-const FX = { p: null, step: 0, slip: 0, msg: null, game: null, lastId: null, right: 0, seen: 0 };
+const withId = x => ({ ...x, id: x.f.split(' ').slice(0, 2).join('_') + '_' + x.m });
+const LES = (window.LESSONS || []).map(withId);
+const SECS = {
+  open: { n: 'Opening mistakes', d: 'The first 10 moves. Each one ends with a short lesson.', list: LES.filter(x => x.s === 'o') },
+  cap: { n: 'Missed captures', d: 'They left something hanging and you missed it. Find it this time.', list: LES.filter(x => x.s === 'c') },
+  take: { n: 'What can they take?', d: 'See their reply to your mistake, then find a better move.', list: (window.MISTAKES || []).map(withId) }
+};
+const FX = { sec: 'open', p: null, step: 0, slip: 0, msg: null, game: null, lastId: null, right: 0, seen: 0, run: 0, playing: '' };
 const fixMap = () => S.fix || (S.fix = {});
 const FIX_N = 2, fixDone = id => ((fixMap()[id] || {}).s || 0) >= FIX_N;
+const fixCount = k => SECS[k].list.filter(x => fixDone(x.id)).length;
 const plain = s => s.replace(/[+#]/g, '');
 function fixPick() {
-  const open = MIS.filter(x => !fixDone(x.id) && x.id !== FX.lastId), pool = open.length ? open : MIS.filter(x => x.id !== FX.lastId);
-  return pool[Math.floor(Math.random() * Math.min(pool.length, 15))] || MIS[0];
+  const all = SECS[FX.sec].list, open = all.filter(x => !fixDone(x.id) && x.id !== FX.lastId), pool = open.length ? open : all.filter(x => x.id !== FX.lastId);
+  return pool[Math.floor(Math.random() * Math.min(pool.length, FX.sec === 'take' ? 15 : 8))] || all[0];
 }
 function fixNext() {
   const p = fixPick(); if (!p) return;
-  Object.assign(FX, { p, slip: 0, msg: null, lastId: p.id }); fixStep(p.r.length ? 1 : 2);
+  FX.run++; Object.assign(FX, { p, slip: 0, msg: null, lastId: p.id, playing: '' }); fixStep(p.r.length ? 1 : 2);
 }
+function fixSec(k) { FX.sec = k; FX.right = FX.seen = 0; fixNext(); }
 function fixStep(n) {
   const p = FX.p, me = p.f.split(' ')[1], opp = me === 'w' ? 'b' : 'w'; FX.step = n; FX.game = new Chess(p.f);
   let last = null; if (n === 1) last = FX.game.move(p.m);
   setBoard(FX.game, me, n === 1 ? opp : me, fixMove); B.last = last; B.enabled = n < 3; render(); fixPanel();
+}
+function fixHint(p) {
+  if (FX.slip > 1) return 'The arrow shows the answer. Play it.';
+  if (FX.step === 1) return 'Look at every capture and check they have now.';
+  if (p.h) return p.h;
+  return p.w ? 'There is a forced mate. Where can their king go?' : 'Look at checks first, then captures.';
 }
 function fixMove(from, to) {
   const p = FX.p, want = FX.step === 1 ? p.r : p.g, g = FX.game;
@@ -592,31 +608,55 @@ function fixMove(from, to) {
     FX.slip++; flashBoard();
     const c = new Chess(g.fen()).move(want[0]);
     B.arrows = FX.slip > 1 ? [{ from: c.from, to: c.to, color: 'var(--good)' }] : [];
-    FX.msg = { c: 'no', h: m.san + ' is not it', b: FX.slip > 1 ? 'The arrow shows the answer. Play it.' : (FX.step === 1 ? 'Look at every capture and check they have now.' : p.w ? 'There is a forced mate. Where can their king go?' : 'Look at checks first, then captures.') };
+    FX.msg = { c: 'no', h: m.san + ' is not it', b: fixHint(p) };
     render(); return fixPanel();
   }
-  if (FX.step === 1 && p.g.length && p.g.length <= 3) { FX.msg = { c: 'ok', h: 'Yes, ' + m.san + ' punishes it', b: 'Now go back one move and find what to play instead of ' + p.m + '.' }; return fixStep(2); }
+  if (FX.step === 1 && p.g.length && (p.s || p.g.length <= 3)) { FX.msg = { c: 'ok', h: 'Yes, ' + m.san + ' punishes it', b: 'Now go back one move and find what to play instead of ' + p.m + '.' }; return fixStep(2); }
   g.move(m.san); B.last = m; B.arrows = []; B.enabled = false; B.mark = { sq: m.to, k: 'best' };
   const s = fixMap()[p.id] || (S.fix[p.id] = { s: 0 }); s.s = FX.slip ? 0 : s.s + 1; s.t = Date.now(); FX.seen++; if (!FX.slip) FX.right++;
-  FX.msg = { c: FX.slip ? 'wa' : 'ok', h: FX.slip ? 'Found it, with help' : 'Correct: ' + m.san, b: (FX.step === 1 ? 'In the game you played ' + p.m + '. Better: ' + p.g.slice(0, 3).join(' or ') + '.' : 'In the game you played ' + p.m + ' instead.') + (FX.slip ? ' This one will come back.' : '') };
+  const other = p.s && plain(m.san) !== plain(p.g[0]) ? ' ' + p.g[0] + ' is the strongest move here.' : '';
+  FX.msg = { c: FX.slip ? 'wa' : 'ok', h: FX.slip ? 'Found it, with help' : 'Correct: ' + m.san, b: (FX.step === 1 ? 'In the game you played ' + p.m + '. Better: ' + p.g.slice(0, 3).join(' or ') + '.' : 'In the game you played ' + p.m + ' instead.') + other + (FX.slip ? ' This one will come back.' : '') };
   FX.step = 3; save(); render(); fixPanel();
 }
+/* play a line out on the board, one move at a time */
+function fixPlay(which) {
+  const p = FX.p, me = p.f.split(' ')[1], moves = which === 'bad' ? [p.m, ...p.l] : p.b, run = ++FX.run, g = new Chess(p.f); let i = 0;
+  setBoard(g, me, me, () => {}); FX.playing = which; fixPanel();
+  const tick = () => {
+    if (run !== FX.run || tab !== 'fix') return;
+    if (i >= moves.length) { FX.playing = ''; return fixPanel(); }
+    const m = g.move(moves[i++]); if (!m) { FX.playing = ''; return fixPanel(); }
+    B.last = m; B.mark = i === 1 ? { sq: m.to, k: which === 'bad' ? 'blunder' : 'best' } : null; render(); setTimeout(tick, 1100);
+  };
+  setTimeout(tick, 600);
+}
 function fixView() {
-  if (!MIS.length) return;
+  if (!SECS[FX.sec].list.length) return;
   if (!FX.p) return fixNext();
   if (FX.step < 3) fixStep(FX.step); else fixNext();
 }
+const numbered = q => q.split(' ').map((m, i) => (i % 2 ? '' : (i / 2 + 1) + '.') + m).join(' ');
 function fixPanel() {
   if (tab !== 'fix') return;
-  const p = FX.p, me = p.f.split(' ')[1] === 'w' ? 'White' : 'Black', done = MIS.filter(x => fixDone(x.id)).length;
+  const p = FX.p, sec = SECS[FX.sec], me = p.f.split(' ')[1] === 'w' ? 'White' : 'Black', done = fixCount(FX.sec), tot = sec.list.length, cap = p.s === 'c';
   const q = FX.step === 1 ? { h: 'You just played ' + p.m + '. What do they do?', b: 'Play your opponent\'s best reply. This is the check to make before every move.' }
-    : FX.step === 2 ? { h: p.w ? 'Find the forced mate' : 'You are ' + me + '. Find the best move', b: p.w ? 'Where can their king go? Then try every check.' : 'Checks, captures, threats, in that order.' } : null;
+    : FX.step === 2 ? (cap ? { h: 'You are ' + me + '. What can you take?', b: 'Look at each of their pieces. Which one can you win?' }
+      : { h: p.w ? 'Find the forced mate' : 'You are ' + me + '. Find the best move', b: p.w ? 'Where can their king go? Then try every check.' : 'Checks, captures, threats, in that order.' }) : null;
+  const lesson = FX.step === 3 && p.s ? `
+  <div class="card" id="lesson"><h2>${esc(p.t)}</h2>
+    <p style="margin:10px 0 0"><b>What went wrong</b><br>${esc(p.e)}</p>
+    <p style="margin:10px 0 0"><b>Why ${esc(p.g[0])} is better</b><br>${esc(p.y)}</p>
+    <div class="coach hi" style="margin-top:12px;min-height:0"><strong>Remember</strong><span>${esc(p.k)}</span></div>
+    <div class="chips" style="margin-top:12px"><button class="chip" data-play="bad" aria-pressed="${FX.playing === 'bad'}">Show what went wrong</button><button class="chip" data-play="good" aria-pressed="${FX.playing === 'good'}">Show the better line</button></div></div>` : '';
   $('#panel').innerHTML = `
-  <div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>My mistakes</b><span class="small">${done} of ${MIS.length} fixed</span></div>
-    <div class="prog" style="margin:6px 0"><i style="width:${Math.round(100 * done / MIS.length)}%"></i></div>
-    <div class="small mute">Real positions from your games. Solve one cleanly ${FIX_N} times to fix it. This visit: ${FX.right} of ${FX.seen} clean.</div></div>
-  <div class="card">${q ? `<h2>${esc(q.h)}</h2><p class="mute" style="margin:6px 0 0">${esc(q.b)}</p>` : ''}
-    ${FX.msg ? `<div class="coach ${FX.msg.c}" aria-live="polite" style="margin-top:12px"><strong>${esc(FX.msg.h)}</strong><span>${esc(FX.msg.b)}</span></div>` : ''}</div>`;
+  <div class="card"><div class="chips" role="group" aria-label="Mistake type">${Object.entries(SECS).map(([k, x]) => `<button class="chip" data-sec="${k}" aria-pressed="${k === FX.sec}">${esc(x.n)} ${fixCount(k)}/${x.list.length}</button>`).join('')}</div>
+    <div class="prog" style="margin:12px 0 6px"><i style="width:${Math.round(100 * done / tot)}%"></i></div>
+    <div class="small mute">${esc(sec.d)} Solve one cleanly ${FIX_N} times to fix it. This visit: ${FX.right} of ${FX.seen} clean.</div></div>
+  ${q || FX.msg ? `<div class="card">${q ? `<h2>${esc(q.h)}</h2><p class="mute" style="margin:6px 0 0">${esc(q.b)}</p>` : ''}
+    ${p.s === 'o' && FX.step < 3 ? `<p class="small mute" style="margin:8px 0 0">${p.n > 1 ? `Played in ${p.n} of your games. ` : ''}Moves so far: ${esc(numbered(p.q))}</p>` : ''}
+    ${FX.msg ? `<div class="coach ${FX.msg.c}" aria-live="polite" style="margin-top:${q ? 12 : 0}px;min-height:0"><strong>${esc(FX.msg.h)}</strong><span>${esc(FX.msg.b)}</span></div>` : ''}</div>` : ''}${lesson}`;
+  document.querySelectorAll('#panel [data-sec]').forEach(b => b.onclick = () => fixSec(b.dataset.sec));
+  document.querySelectorAll('#panel [data-play]').forEach(b => b.onclick = () => fixPlay(b.dataset.play));
   const u = $('#under'); u.innerHTML = '';
   const b = document.createElement('button'); b.className = 'btn ' + (FX.step === 3 ? 'pri' : 'ghosty'); b.textContent = FX.step === 3 ? 'Next position' : 'Skip'; b.onclick = fixNext; u.appendChild(b);
 }
